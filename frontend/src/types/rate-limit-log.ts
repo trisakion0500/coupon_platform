@@ -1,8 +1,8 @@
 import type { CouponUseAction } from './coupon-use-log';
 import type { PaginationQuery } from './api';
 
-/** log_coupon_rate_limit.limit_scope. 10:PROJECT, 20:USER. */
-export type RateLimitScope = 10 | 20;
+/** log_coupon_rate_limit.limit_scope. 10:PROJECT, 20:USER, 30:COMPANY. */
+export type RateLimitScope = 10 | 20 | 30;
 
 /** GET /coupon-rate-limit-logs 응답 items 항목. `action`은 log_coupon_use.action과 동일한
  * 코드 체계(10:RESERVE/20:CONFIRM)를 재사용한다. */

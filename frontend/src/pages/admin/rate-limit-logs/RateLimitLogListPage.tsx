@@ -17,7 +17,7 @@ import type { CouponUseAction } from '@/types/coupon-use-log';
 
 const DATETIME_FORMAT = 'YYYY-MM-DD HH:mm:ss';
 const FILTER_ALL = 'ALL';
-const LIMIT_SCOPES: RateLimitScope[] = [10, 20];
+const LIMIT_SCOPES: RateLimitScope[] = [10, 30, 20];
 const ACTIONS: CouponUseAction[] = [10, 20];
 
 /**

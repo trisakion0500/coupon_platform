@@ -30,7 +30,7 @@ export class TokenBucketLimiter {
    * 토큰 1개를 소비 시도한다. Map 조회~반영이 동기 코드 안에서 끝나 같은 프로세스 내
    * 요청끼리는 await 경계로 인한 레이스가 없다(Node 이벤트 루프 특성상 안전).
    *
-   * @param key - 버킷을 구분하는 키(이 도메인에서는 프로젝트 API Key)
+   * @param key - 버킷을 구분하는 키(이 도메인에서는 인증된 project_id/company_id)
    */
   tryConsume(key: string): { allowed: boolean; retryAfterSec: number } {
     const nowMs = this.now();
@@ -60,5 +60,18 @@ export class TokenBucketLimiter {
       allowed: false,
       retryAfterSec: Math.ceil(deficit / this.refillPerSec),
     };
+  }
+
+  /**
+   * 직전 `tryConsume`이 성공해 소비한 토큰 1개를 돌려준다(용량 상한까지만). 여러 단계 리미터를
+   * 차례로 통과시키다 뒤 단계에서 거부됐을 때, 앞 단계 버킷이 실제로 처리되지 않은 요청 때문에
+   * 줄어들지 않게 하는 용도다 — `CouponUsageRateLimitGuard` 참고. 버킷이 없으면(방어적 처리)
+   * 아무것도 하지 않는다.
+   */
+  refund(key: string): void {
+    const bucket = this.buckets.get(key);
+    if (bucket) {
+      bucket.tokens = Math.min(this.capacity, bucket.tokens + 1);
+    }
   }
 }

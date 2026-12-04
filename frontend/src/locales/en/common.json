@@ -253,7 +253,8 @@
       },
       "scopes": {
         "10": "Project",
-        "20": "User"
+        "20": "User",
+        "30": "Company"
       },
       "fields": {
         "createdAt": "Occurred At",

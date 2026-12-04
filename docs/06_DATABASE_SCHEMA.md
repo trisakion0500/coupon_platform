@@ -295,11 +295,11 @@ S2S(게임서버 → 쿠폰서버) HMAC 요청 서명의 재전송(replay) 방�
 
 ### 특징
 
-- 프로젝트 단위(`CouponUsageRateLimitMiddleware`, in-memory 토큰버킷)/유저 단위(`CouponUsageUserRateLimitMiddleware`, Redis 슬라이딩 윈도우 카운터) 두 미들웨어가 429를 반환할 때마다 fire-and-forget으로 기록
-- `limit_scope`(10:PROJECT, 20:USER)로 두 레이어를 구분 — 회사(company) 단위 리미터는 아직 미구현이라 코드값을 미리 예약하지 않음(TINYINT라 나중에 값을 추가해도 마이그레이션 불필요)
+- `CouponUsageRateLimitGuard`(`S2sAuthGuard` 다음에 실행)가 프로젝트 단위(in-memory 토큰버킷)/회사 단위(in-memory 토큰버킷)/유저 단위(Redis 슬라이딩 윈도우 카운터) 중 하나로 429를 반환할 때마다 fire-and-forget으로 기록
+- `limit_scope`(10:PROJECT, 20:USER, 30:COMPANY)로 세 레이어를 구분 — 30은 회사 단위 리미터 추가 시 신설(TINYINT라 마이그레이션 불필요)
 - `api_key`는 마스킹 없이 원문 저장 — `project.api_key`는 시크릿이 아니라 식별자 성격(HMAC 서명에 실제로 쓰이는 건 `api_secret`뿐)
-- `project_id`/`company_id`(NULL 허용, FK 없음) — 리젝트 시점엔 아직 `S2sAuthGuard` 서명 검증 전이라 원문 `api_key`뿐이라, `ProjectIdentityCacheService`가 Redis 캐시(`project:apikey:{api_key}`, `PROJECT_API_KEY_CACHE_TTL_SEC` 기본 30일) 우선 조회 후 미스 시 `SP_PROJECT_GET_IDENTITY_BY_API_KEY`로 폴백해서 채운다. 존재하지 않는 api_key(스캐닝성 트래픽 등)는 끝내 NULL로 남는다 — 회사 단위 집계를 이 테이블만으로 `GROUP BY company_id` 가능하게 하기 위해 `project_id`뿐 아니라 `company_id`도 비정규화
-- `game_user_id`는 USER 스코프에서만 값이 있고(요청 바디 원문 그대로, 조회 불필요) PROJECT 스코프는 항상 NULL
+- `project_id`/`company_id`(FK 없음) — `S2sAuthGuard`가 인증한 값이 그대로 들어온다(2026-12-04 이전 이력은 인증 전 리젝트라 해석 실패 시 NULL일 수 있어 NULL 허용 유지) — 회사 단위 집계를 이 테이블만으로 `GROUP BY company_id` 가능하게 하기 위해 `project_id`뿐 아니라 `company_id`도 비정규화
+- `game_user_id`는 USER 스코프에서만 값이 있고(요청 바디 원문 그대로, 조회 불필요) PROJECT/COMPANY 스코프는 항상 NULL
 - `caller_ip`(NULL 허용) — `log_coupon_use.caller_ip`와 동일 성격
 - 물리 수정 및 삭제를 허용하지 않음(Append-Only)
 - 전체 컬럼 FK 없음 — 로그 원칙

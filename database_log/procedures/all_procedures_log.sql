@@ -361,11 +361,11 @@ DELIMITER ;
 DROP PROCEDURE IF EXISTS `SP_LOG_COUPON_RATE_LIMIT_CREATE`;
 DELIMITER $$
 CREATE PROCEDURE `SP_LOG_COUPON_RATE_LIMIT_CREATE` (
-    IN i_limit_scope     TINYINT UNSIGNED,  -- 리밋 종류 (10:PROJECT, 20:USER)
+    IN i_limit_scope     TINYINT UNSIGNED,  -- 리밋 종류 (10:PROJECT, 20:USER, 30:COMPANY)
     IN i_action          TINYINT UNSIGNED,  -- 요청 유형 (10:RESERVE, 20:CONFIRM)
     IN i_api_key         VARCHAR(64),       -- 요청 헤더 원문 API Key
-    IN i_project_id      BIGINT UNSIGNED,   -- 해석된 프로젝트 ID (미해석 시 NULL)
-    IN i_company_id      BIGINT UNSIGNED,   -- 해석된 회사 ID (미해석 시 NULL)
+    IN i_project_id      BIGINT UNSIGNED,   -- 인증된 프로젝트 ID
+    IN i_company_id      BIGINT UNSIGNED,   -- 인증된 회사 ID
     IN i_game_user_id    VARCHAR(100),      -- USER 스코프에서만 값 존재, 그 외 NULL
     IN i_retry_after_sec SMALLINT UNSIGNED, -- 거부 시점에 반환한 Retry-After 값(초)
     IN i_caller_ip       VARCHAR(45)        -- 호출한 게임서버의 IP (NULL 가능)
@@ -375,8 +375,8 @@ BEGIN
     -- 명칭 : SP_LOG_COUPON_RATE_LIMIT_CREATE
     -- 작성 : 2026.08.05 trisakion
     -- 내용 : log_coupon_rate_limit 단순 INSERT. SP_LOG_COUPON_USE_CREATE와 동일하게 로그 DB
-    --        (coupon_platform_log)에서만 실행되며, CouponUsageRateLimitMiddleware/
-    --        CouponUsageUserRateLimitMiddleware가 429를 반환할 때 fire-and-forget으로
+    --        (coupon_platform_log)에서만 실행되며, CouponUsageRateLimitGuard가
+    --        429를 반환할 때 fire-and-forget으로
     --        호출한다 - 429 응답 자체는 이 호출을 기다리지 않는다. 권한 검증 없음 - 외부(HTTP)에
     --        직접 노출되지 않는 백엔드 내부 인프라 호출 전용(SP_LOG_COUPON_USE_CREATE와 동일한
     --        이유). 데이터 반환용 두 번째 SELECT는 필요 없다(04_DEV_CONVENTIONS.md 3.4 예외 -
@@ -411,7 +411,7 @@ DELIMITER $$
 CREATE PROCEDURE `SP_LOG_COUPON_RATE_LIMIT_LIST` (
     IN i_company_id      BIGINT UNSIGNED,   -- 회사 필터(NULL이면 전체) - DEVELOPER 호출 시 앱 레이어가 자기 회사로 강제
     IN i_project_id      BIGINT UNSIGNED,   -- 프로젝트 필터(NULL이면 전체)
-    IN i_limit_scope     TINYINT UNSIGNED,  -- 리밋 종류 필터(NULL이면 전체, 10:PROJECT/20:USER)
+    IN i_limit_scope     TINYINT UNSIGNED,  -- 리밋 종류 필터(NULL이면 전체, 10:PROJECT/20:USER/30:COMPANY)
     IN i_action          TINYINT UNSIGNED,  -- 작업유형 필터(NULL이면 전체, 10:RESERVE/20:CONFIRM)
     IN i_game_user_id    VARCHAR(100),      -- 게임 유저 ID 필터(NULL이면 전체)
     IN i_from_created_at DATETIME,          -- 조회 시작일시(NULL이면 하한 없음)
@@ -434,7 +434,7 @@ BEGIN
     --        log_coupon_rate_limit의 모든 행이 개념적으로 프로젝트 단위 이벤트(company/user
     --        테이블처럼 프로젝트와 무관한 행 자체가 없음)라 i_developer_project_ids가 NULL이
     --        아니면(=DEVELOPER 호출) 항상 FIND_IN_SET 조건을 적용한다. project_id가 NULL인
-    --        행(identity 미해석 - project-identity-cache.service.ts 참고)은 FIND_IN_SET이
+    --        행(2026-12-04 이전의 인증 전 리젝트 이력)은 FIND_IN_SET이
     --        자연히 NULL(거짓)을 반환해 DEVELOPER에게는 항상 제외되고 SUPER_ADMIN만 볼 수 있다.
     --        total_count는 다른 목록 SP와 동일하게 COUNT(*) OVER()가 아니라 별도 서브쿼리 +
     --        LEFT JOIN ... ON TRUE 패턴으로 반환한다(offset이 범위를 벗어나 0행이 반환돼도

@@ -4,7 +4,7 @@ import { IsIn, IsInt, IsOptional, IsString, Matches } from 'class-validator';
 import { PaginationQueryDto } from '../../common/response/pagination';
 
 const DATETIME_FORMAT = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
-const LIMIT_SCOPES = [10, 20] as const;
+const LIMIT_SCOPES = [10, 20, 30] as const;
 const ACTIONS = [10, 20] as const;
 
 /**
@@ -32,7 +32,7 @@ export class LogRateLimitListQueryDto extends PaginationQueryDto {
   project_id?: number;
 
   @ApiPropertyOptional({
-    description: '리밋 종류 필터(10:PROJECT/20:USER)',
+    description: '리밋 종류 필터(10:PROJECT/20:USER/30:COMPANY)',
     enum: LIMIT_SCOPES,
   })
   @IsOptional()

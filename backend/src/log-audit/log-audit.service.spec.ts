@@ -33,7 +33,7 @@ describe('LogAuditService', () => {
   });
 
   describe('list', () => {
-    const query = { page: 1, page_size: 20 };
+    const query = { page: 1, page_size: 20 as const };
     const row = {
       idx: 1001,
       company_id: 1,

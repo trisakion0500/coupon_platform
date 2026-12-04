@@ -34,6 +34,7 @@ coverage/
 
 # Local project instructions (not for repo)
 CLAUDE.md
+SESSION_HISTORY.md
 
 # Claude Code 로컬 전용 설정(크리덴셜/로컬 절대경로 포함) — 커밋 대상 아님
 **/settings.local.json

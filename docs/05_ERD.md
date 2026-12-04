@@ -250,5 +250,5 @@ erDiagram
 | log_coupon_campaign | action | 10:CREATE / 20:UPDATE / 30:STATUS_CHANGE / 40:APPROVE / 50:REJECT |
 | log_coupon_use | action | 10:RESERVE / 20:CONFIRM |
 | log_coupon_use | result_type | 0:성공 / 10:코드없음 / 20:이미소모·중지 / 30:캠페인 사용불가 / 40:사용자한도초과 / 50:소모기록없음(CONFIRM 전용) — API result 코드 매핑은 [20_COUPON_USAGE_API.md](./20_COUPON_USAGE_API.md) 4장 참고 |
-| log_coupon_rate_limit | limit_scope | 10:PROJECT / 20:USER (회사 단위는 아직 미구현이라 코드값 미예약) |
+| log_coupon_rate_limit | limit_scope | 10:PROJECT / 20:USER / 30:COMPANY |
 | log_coupon_rate_limit | action | 10:RESERVE / 20:CONFIRM |

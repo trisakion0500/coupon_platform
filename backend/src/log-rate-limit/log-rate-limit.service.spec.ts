@@ -46,7 +46,7 @@ describe('LogRateLimitService', () => {
     );
   });
 
-  const query = { page: 1, page_size: 20 };
+  const query = { page: 1, page_size: 20 as const };
 
   it('passes company_id as-is for SUPER_ADMIN when provided', async () => {
     logSpExecutor.callProcedure.mockResolvedValue({ result: 0, data: [row] });

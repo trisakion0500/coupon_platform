@@ -19,8 +19,8 @@ function createCampaignPayload(name: string) {
   return {
     project_id: PROJECT_ID,
     name,
-    campaign_start: '2026-08-01 00:00:00',
-    campaign_end: '2026-08-31 23:59:59',
+    campaign_start: '2020-01-01 00:00:00', // 실행 시점이 항상 기간 내여야 활성화(1→2)가 성공한다
+    campaign_end: '2030-01-01 00:00:00',
     code_type: 1, // RANDOM
     requested_qty: 10,
     reward_data: { item_id: 1001, item_amount: 100 },

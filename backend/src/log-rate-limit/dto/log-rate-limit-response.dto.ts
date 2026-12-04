@@ -9,7 +9,10 @@ export class LogRateLimitListItemDto {
   @ApiProperty({ description: '로그 ID', example: 501 })
   idx!: number;
 
-  @ApiProperty({ description: '리밋 종류(10:PROJECT/20:USER)', enum: [10, 20] })
+  @ApiProperty({
+    description: '리밋 종류(10:PROJECT/20:USER/30:COMPANY)',
+    enum: [10, 20, 30],
+  })
   limit_scope!: number;
 
   @ApiProperty({
@@ -39,7 +42,7 @@ export class LogRateLimitListItemDto {
   company_id!: number | null;
 
   @ApiPropertyOptional({
-    description: 'USER 스코프에서만 채워짐(PROJECT 스코프는 null)',
+    description: 'USER 스코프에서만 채워짐(PROJECT/COMPANY 스코프는 null)',
     example: 'user-1',
     nullable: true,
   })

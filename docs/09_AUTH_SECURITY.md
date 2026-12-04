@@ -255,7 +255,17 @@ URL 패턴 : /v1/coupons/reserve, /v1/coupons/confirm 등
 
 ## 2.8 요청 제한(Rate Limit) 정책
 
-`POST /v1/coupons/{code}/reserve`/`confirm`에 두 레이어를 겹쳐 적용한다 — **프로젝트(API Key) 단위**(인프라 보호)와 **유저(game_user_id) 단위**(공유 버킷 소진 방지, Redis 도입 3단계로 추가). 두 레이어는 목적과 알고리즘이 다르므로 아래에서 각각 서술한다.
+`POST /v1/coupons/{code}/reserve`/`confirm`에 세 레이어를 겹쳐 적용한다 — **프로젝트 단위**(인프라 보호, 2.8.1), **회사 단위**(소속 전 프로젝트 합산 상한, 2.8.5), **유저(game_user_id) 단위**(공유 버킷 소진 방지, 2.8.2). 세 레이어 모두 `CouponUsageRateLimitGuard` 하나가 이 순서(값싼 검사 먼저)로 검사하고, 처음 걸린 단계에서 429로 거부한다.
+
+**리미터는 `S2sAuthGuard` 다음에 실행된다**(`@UseGuards(S2sAuthGuard, CouponUsageRateLimitGuard)`, 2026-12-04 변경). 처음에는 인증 비용(DB 조회+HMAC)을 아끼려고 미들웨어로 인증 전에 두었으나 다음 이유로 옮겼다.
+
+- `api_key`는 비밀값이 아닌 식별자라 노출될 수 있다. 인증 전에 버킷을 소모하면 남의 API Key만으로(서명 없이) 그 프로젝트·회사의 한도를 소진시켜 정상 트래픽을 429로 막을 수 있었다. 이제는 서명이 검증된 요청만 버킷을 소모한다.
+- 인증 전 리미터가 실제로 막던 건 "같은 키로 서명 없이 반복하는 요청"뿐이었다 — 버킷 키가 헤더 원문이라 매 요청 다른 키를 보내면 키마다 새 버킷이 생겨 어차피 가드의 DB 조회까지 도달했다.
+- 버킷 키와 429 로그에 가드가 인증한 `project_id`/`company_id`를 그대로 쓸 수 있어, `api_key → {project_id, company_id}` 해석용 캐시/SP가 필요 없어졌다(삭제).
+
+**뒤 단계에서 거부되면 앞 단계 토큰을 돌려준다(refund)**: 회사 단계에서 거부되면 프로젝트 토큰을, 유저 단계에서 거부되면 프로젝트·회사 토큰을 1개씩 돌려준다. 돌려주지 않으면 유저 한도에 걸린 한 유저의 반복 요청이 프로젝트·회사 버킷을 계속 깎아, 같은 프로젝트의 다른 유저와 같은 회사의 다른 프로젝트까지 429를 받는다(2026-12-04 이전 구조에 있던 결함 — 유저 단위 리미터의 목적 자체가 달성되지 않고 있었다). 순서를 유저→프로젝트→회사로 바꾸는 방법은 프로젝트·회사 초과로 거부된 요청이 유저 카운트에 쌓여 회복 후에도 그 유저가 거부되는 부작용이 있어 택하지 않았다. 유저 확인(Redis 응답 대기) 동안은 토큰을 빌려 쓴 상태라 버킷 경계에서 다른 요청이 잠깐 거부될 수 있으나, 묶이는 양이 "동시 요청 수 × Redis 응답 시간" 수준이라 무시한다.
+
+**남은 한계**: 리미터가 인증 뒤에 있어 429로 거부될 요청도 먼저 인증 비용(프로젝트 조회 DB 1회 + HMAC + nonce 등록, `REDIS_ENABLED=false`면 nonce도 DB INSERT)을 치른다. 정상 키·Secret을 가진 게임서버가 버그로 재시도 폭주를 일으키면 이전(인증 전 리미터)과 달리 DB까지 부하가 간다. 미인증 트래픽(무작위 키·잘못된 서명)도 같은 비용으로 가드까지 도달한다. 필요해지면 가드의 프로젝트 조회 캐시(Secret 재발급·사용중지 반영 지연과 다중 인스턴스 무효화를 함께 설계해야 함)나 인증 전 IP 기준 리미터를 둔다(`README.md` "한계 및 개선 과제").
 
 ### 2.8.1 프로젝트 단위 — 토큰 버킷
 
@@ -264,14 +274,12 @@ URL 패턴 : /v1/coupons/reserve, /v1/coupons/confirm 등
 알고리즘은 고정 윈도우(1.4 로그인 리미터와 동일한 `express-rate-limit`)로 시작했다가 **토큰 버킷**으로 교체했다(2026-07-24) — 고정 윈도우는 윈도우 경계에서 이전 윈도우의 마지막 순간과 다음 윈도우의 첫 순간에 각각 최대치를 허용해, 아주 짧은 시간 안에 설정값의 거의 2배(예: 600회/분 설정에서 window 경계 전후로 순간 1200회에 가깝게)가 몰릴 수 있는 구조적 약점이 있다. 토큰 버킷은 버킷 용량(capacity)이 항상 그 시점의 절대 상한이라 이 문제가 없고, 대신 정상상태에서는 초당 일정하게 채워지는 토큰(refill)만큼만 지속 처리율을 허용해 순간 버스트와 평균 처리율을 분리해서 제어할 수 있다.
 
 ```text
-기준   : X-API-Key 헤더값당 토큰 버킷 — 용량(capacity) 개까지 순간 버스트 허용, 이후 초당 refill개씩 회복
+기준   : 인증된 project_id당 토큰 버킷 — 용량(capacity) 개까지 순간 버스트 허용, 이후 초당 refill개씩 회복
          (기본 용량 600 / 초당 10, COUPON_USAGE_RATE_LIMIT_BUCKET_CAPACITY/COUPON_USAGE_RATE_LIMIT_REFILL_PER_SEC)
 대상   : POST /v1/coupons/{code}/reserve, POST /v1/coupons/{code}/confirm (POST /v1/coupons/unconfirmed 제외 — HTTP 메서드와 무관하게 조회 전용 API라 상대적으로 저위험)
 초과 시 : 429 Too Many Requests (Retry-After 헤더에 최소 대기 초 포함)
-저장소 : in-memory (프로젝트 API Key별 버킷을 Map에 보관, 로그인 리미터와 동일하게 스케일아웃 시 인스턴스별로 버킷이 나뉘어 실효 한도가 인스턴스 수배로 늘어나는 한계는 인지하고 감수)
+저장소 : in-memory (프로젝트별 버킷을 Map에 보관, 로그인 리미터와 동일하게 스케일아웃 시 인스턴스별로 버킷이 나뉘어 실효 한도가 인스턴스 수배로 늘어나는 한계는 인지하고 감수)
 ```
-
-`X-API-Key` 헤더값을 그대로 버킷 키로 쓴다 — 미들웨어는 가드보다 먼저 실행되어 서명/nonce 검증 전이지만, 프로젝트별로 버킷을 나누는 목적에는 이 값으로 충분하다(1.4의 IP 기준 리미터가 IP 소유권을 검증하지 않는 것과 같은 성격). 헤더가 없으면 IP로 폴백해 리미터 자체가 죽지 않게만 한다.
 
 ### 2.8.2 유저 단위 — 슬라이딩 윈도우 카운터 (Redis 도입 3단계, 2026-08-05)
 
@@ -280,7 +288,7 @@ URL 패턴 : /v1/coupons/reserve, /v1/coupons/confirm 등
 알고리즘은 고정 윈도우(2.8.1이 이미 겪은 경계 버스트 문제)/토큰 버킷(프로젝트 단위가 이미 사용 중이나 분산 환경에서 정확히 구현하려면 Lua 스크립트가 사실상 필수)/슬라이딩 윈도우 로그(가장 정확하지만 유저 수만큼 커지는 카운터엔 메모리·커맨드 비용 과다) 대신 **슬라이딩 윈도우 카운터**를 채택했다 — 이전+현재 윈도우 카운트를 가중평균으로 근사해 고정윈도우의 경계 버스트 문제를 대부분 해소하면서도, Redis 커맨드는 `INCR`+`GET`만으로 구현 가능해(Lua 불필요) 이 기능의 방어선 성격(2차, 필수 아님)에 맞는 구현 복잡도를 유지한다.
 
 ```text
-기준   : (X-API-Key 헤더값 또는 IP):game_user_id 조합당 슬라이딩 윈도우 카운터
+기준   : project_id:game_user_id 조합당 슬라이딩 윈도우 카운터
          weighted = curWindowCount + prevWindowCount * (1 - elapsedFraction)
          (기본 윈도우 60초 / 윈도우당 30회, COUPON_USAGE_USER_RATE_LIMIT_WINDOW_SEC/COUPON_USAGE_USER_RATE_LIMIT_MAX)
 대상   : POST /v1/coupons/{code}/reserve, POST /v1/coupons/{code}/confirm (프로젝트 단위와 동일 — reserve/confirm 합산 카운트)
@@ -288,23 +296,23 @@ URL 패턴 : /v1/coupons/reserve, /v1/coupons/confirm 등
 저장소 : Redis (`SlidingWindowCounterLimiter`, `RedisService.get`/`incrWithExpire` 프리미티브만 사용)
 ```
 
-**`REDIS_ENABLED=false`면 이 레이어는 완전히 스킵된다(폴백 없음)** — 2.5(nonce)는 DB에 이미 있던 경로로 fail-open 폴백하지만, 이 기능은 애초에 Redis 없이 구현한 적이 없는 신규 기능이라 대체할 in-memory 경로 자체가 없다. 이 경우에도 프로젝트 단위 리미터(2.8.1)는 계속 동작해 인프라 보호는 유지된다. Redis가 켜져 있는데 커맨드 자체가 실패하면(연결 끊김 등) 2.5(nonce)와 동일한 **fail-open**(가용성 우선) 철학으로 허용 처리한다 — 다만 2.5는 실패 시 DB 경로로 대체 검증하는 반면, 이 기능은 대체 경로 자체가 없어 곧바로 통과시킨다는 점이 다르다.
+**`REDIS_ENABLED=false`면 이 레이어는 완전히 스킵된다(폴백 없음)** — 2.5(nonce)는 DB에 이미 있던 경로로 fail-open 폴백하지만, 이 기능은 애초에 Redis 없이 구현한 적이 없는 신규 기능이라 대체할 in-memory 경로 자체가 없다. 이 경우에도 프로젝트/회사 단위 리미터는 계속 동작해 인프라 보호는 유지된다. Redis가 켜져 있는데 커맨드 자체가 실패하면(연결 끊김 등) 2.5(nonce)와 동일한 **fail-open**(가용성 우선) 철학으로 허용 처리한다 — 다만 2.5는 실패 시 DB 경로로 대체 검증하는 반면, 이 기능은 대체 경로 자체가 없어 곧바로 통과시킨다는 점이 다르다.
 
 `game_user_id`가 요청 바디에 없으면(형식오류 등) 이 레이어를 건너뛴다 — 서비스 레이어가 곧 `30001`로 거부하므로 이중 처리가 불필요하다. 카운트는 거부된 시도도 포함해 항상 먼저 증가시킨다(공격자가 한도 바로 아래에서 무한정 버티는 것을 막기 위한 표준 구현 관례).
 
 ### 2.8.3 초과(429) 이력 로깅 — `log_coupon_rate_limit` (2026-08-05 도입)
 
-2.8.1/2.8.2 두 레이어 모두 리젝트(429)할 때마다 `log_coupon_rate_limit`(로그 DB, [06_DATABASE_SCHEMA.md](./06_DATABASE_SCHEMA.md) 13장)에 fire-and-forget으로 기록한다 — 429 응답 자체는 이 기록을 기다리지 않는다.
+세 레이어 모두 리젝트(429)할 때마다 `log_coupon_rate_limit`(로그 DB, [06_DATABASE_SCHEMA.md](./06_DATABASE_SCHEMA.md) 13장)에 fire-and-forget으로 기록한다 — 429 응답 자체는 이 기록을 기다리지 않는다.
 
 ```text
-컬럼   : limit_scope(10:PROJECT/20:USER), action(10:RESERVE/20:CONFIRM), api_key, project_id, company_id,
+컬럼   : limit_scope(10:PROJECT/20:USER/30:COMPANY), action(10:RESERVE/20:CONFIRM), api_key, project_id, company_id,
          game_user_id(USER 스코프에서만), retry_after_sec, caller_ip, created_at
-기록시점: 429를 반환하는 그 순간(CouponUsageRateLimitMiddleware/CouponUsageUserRateLimitMiddleware)
+기록시점: 429를 반환하는 그 순간(CouponUsageRateLimitGuard)
 ```
 
-**`project_id`/`company_id` 해석**: 두 미들웨어 모두 `S2sAuthGuard`보다 먼저 실행되어 이 시점엔 아직 검증된 `project_id`가 없고 `X-API-Key` 원문 헤더값뿐이다. `ProjectIdentityCacheService`가 Redis 캐시(`project:apikey:{api_key}`, `PROJECT_API_KEY_CACHE_TTL_SEC` 기본 30일)를 먼저 조회하고, 미스면 `SP_PROJECT_GET_IDENTITY_BY_API_KEY`(시크릿을 다루지 않는 좁은 목적 SP)로 폴백한다. `project.api_key`/`company_id`는 프로젝트 생성 이후 절대 안 바뀌는 값(재발급/회사이관 기능 없음)이라 캐시 무효화 로직 자체가 불필요하고, `ProjectService.create()`가 성공 직후 write-through로 채워둬 대부분의 조회는 SP 호출 없이 캐시만으로 끝난다. 존재하지 않는 api_key(스캐닝성 트래픽 등)는 끝내 해석되지 않아 `project_id`/`company_id`가 NULL로 남는다 — 이는 결함이 아니라 의도된 동작이다(레이트리미터가 `S2sAuthGuard`보다 먼저 실행되는 구조상 미인증 트래픽도 리미터에 도달할 수 있기 때문). `REDIS_ENABLED=false`면 캐시 없이 매번 SP로 조회한다(429는 원래 드문 이벤트라 무해).
+`project_id`/`company_id`는 `S2sAuthGuard`가 인증한 값이다(2026-12-04 이전 이력은 인증 전 리젝트라 해석 실패 시 NULL일 수 있다).
 
-**미구현(TODO)**: 회사(company) 단위 리미터(미들웨어 시점엔 `company_id`를 알 수 없어 `S2sAuthGuard` 인증 이후로 걸어야 하는 등 별도 설계가 필요해 이연), 카운터 초과 시 실시간 알람(현재는 DB 기록만) — `README.md` "향후 개선사항" 참고.
+**미구현(TODO)**: 카운터 초과 시 실시간 알람(현재는 DB 기록만) — `README.md` "한계 및 개선 과제" 참고.
 
 ### 2.8.4 초과(429) 이력 조회 API (2026-08-06 도입)
 
@@ -369,6 +377,18 @@ ORDER BY created_at DESC, idx DESC
 ```
 
 `log_audit`와 동일한 이유(`created_at`이 초 단위 정밀도)로 `idx`를 2차 정렬 키로 둬 생성 순서를 항상 정확히 보존한다.
+
+### 2.8.5 회사 단위 — 토큰 버킷 (2026-12-04 도입)
+
+프로젝트 단위(2.8.1)만으로는 한 회사가 프로젝트를 여러 개 가지면 회사 전체 트래픽이 "프로젝트 한도 × 프로젝트 수"까지 늘어난다. 이를 막는 회사 합산 상한이며, 알고리즘/저장소/스케일아웃 한계는 2.8.1과 동일하다.
+
+```text
+기준   : 인증된 company_id당 토큰 버킷 (기본 용량 2400 / 초당 40,
+         COUPON_USAGE_COMPANY_RATE_LIMIT_BUCKET_CAPACITY/COUPON_USAGE_COMPANY_RATE_LIMIT_REFILL_PER_SEC)
+순서   : 프로젝트 단위 다음, 유저 단위 이전 (CouponUsageRateLimitGuard)
+```
+
+`company_id`는 `S2sAuthGuard`가 매 요청 이미 호출하는 `SP_PROJECT_GET_BY_API_KEY` 결과에 포함돼 있어 추가 조회가 없다.
 
 ---
 

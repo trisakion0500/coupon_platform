@@ -11,6 +11,8 @@ BEGIN
     --        (S2sFailureLogger, coupon-usage.service.ts)가 "[company_code][project_code] ..."
     --        형식으로 남기려면 이 값들이 필요한데, S2sAuthGuard가 매 요청마다 이미 이 SP를
     --        호출하고 있어 별도 추가 조회 없이 이 SP 결과에 얹어서 공짜로 얻는다.
+    -- 수정2: 2026.12.04 trisakion — company_id 추가 반환. 쿠폰 사용 레이트리밋 가드
+    --        (CouponUsageRateLimitGuard)가 인증 통과 후 회사 단위 버킷 키로 쓴다.
     -- 내용 : S2S 인증 가드(docs/09_AUTH_SECURITY.md 2.4 3~4번)가 X-API-Key로 project를 조회할 때 사용.
     --        RESULT SELECT 규약(docs/04_DEV_CONVENTIONS.md 3.4)을 따른다 — 첫 SELECT는 RESULT 단일 행,
     --        성공(0)일 때만 두 번째 SELECT로 project 행(암호화된 api_secret/api_secret_prev 포함)을 반환한다.
@@ -43,6 +45,7 @@ BEGIN
             p.`api_secret_prev`,
             p.`secret_rotated_at`,
             p.`project_code`,
+            p.`company_id`,
             c.`company_code`
         FROM `project` p
         JOIN `company` c ON c.`company_id` = p.`company_id`

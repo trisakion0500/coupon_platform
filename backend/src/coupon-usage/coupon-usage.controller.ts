@@ -15,6 +15,7 @@ import {
 } from '../common/response/api-envelope.dto';
 import { ApiEnvelopedResponse } from '../common/response/api-envelope.decorator';
 import { S2sAuthGuard } from '../common/s2s-auth/s2s-auth.guard';
+import { CouponUsageRateLimitGuard } from './coupon-usage.rate-limit.guard';
 import { CouponUsageService } from './coupon-usage.service';
 import { ConfirmCouponDto } from './dto/confirm-coupon.dto';
 import {
@@ -38,7 +39,7 @@ import { UnconfirmedQueryDto } from './dto/unconfirmed-query.dto';
 export class CouponUsageController {
   constructor(private readonly couponUsageService: CouponUsageService) {}
 
-  @UseGuards(S2sAuthGuard)
+  @UseGuards(S2sAuthGuard, CouponUsageRateLimitGuard)
   @Post(':code/reserve')
   @HttpCode(200)
   @ApiEnvelopedResponse(ReserveResultDto)
@@ -57,7 +58,7 @@ export class CouponUsageController {
     );
   }
 
-  @UseGuards(S2sAuthGuard)
+  @UseGuards(S2sAuthGuard, CouponUsageRateLimitGuard)
   @Post(':code/confirm')
   @HttpCode(200)
   @ApiEnvelopedResponse(ConfirmResultDto)

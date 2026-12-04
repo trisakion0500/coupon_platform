@@ -22,8 +22,8 @@ interface S2sHeaders {
 
 /**
  * `SP_PROJECT_GET_BY_API_KEY`가 반환하는 project 행(서명 검증에 필요한 컬럼 + company_code/
- * project_code — 이 SP가 매 요청마다 이미 호출되므로 S2S 실패 운영 로그(coupon-usage.service.ts의
- * S2sFailureLogger)가 별도 조회 없이 이 값을 재사용한다, 2026-07-27).
+ * project_code/company_id — 이 SP가 매 요청마다 이미 호출되므로 S2S 실패 운영 로그(coupon-usage.service.ts의
+ * S2sFailureLogger)와 레이트리밋 가드(`CouponUsageRateLimitGuard`)가 별도 조회 없이 재사용한다).
  */
 interface ProjectRow {
   project_id: number;
@@ -32,6 +32,7 @@ interface ProjectRow {
   api_secret_prev: string | null;
   secret_rotated_at: string | null;
   project_code: string;
+  company_id: number;
   company_code: string;
 }
 
@@ -42,7 +43,12 @@ interface ProjectRow {
  */
 export interface S2sRequest extends Request {
   rawBody?: Buffer;
-  s2sProject?: { projectId: number; companyCode: string; projectCode: string };
+  s2sProject?: {
+    projectId: number;
+    companyId: number;
+    companyCode: string;
+    projectCode: string;
+  };
 }
 
 /**
@@ -92,6 +98,7 @@ export class S2sAuthGuard implements CanActivate {
     // 7. 통과 — 이후 처리에서 사용할 project 식별 정보를 request에 부착
     request.s2sProject = {
       projectId: project.project_id,
+      companyId: project.company_id,
       companyCode: project.company_code,
       projectCode: project.project_code,
     };

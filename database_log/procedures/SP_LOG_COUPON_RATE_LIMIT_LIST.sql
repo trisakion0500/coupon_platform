@@ -3,7 +3,7 @@ DELIMITER $$
 CREATE PROCEDURE `SP_LOG_COUPON_RATE_LIMIT_LIST` (
     IN i_company_id      BIGINT UNSIGNED,   -- 회사 필터(NULL이면 전체) - DEVELOPER 호출 시 앱 레이어가 자기 회사로 강제
     IN i_project_id      BIGINT UNSIGNED,   -- 프로젝트 필터(NULL이면 전체)
-    IN i_limit_scope     TINYINT UNSIGNED,  -- 리밋 종류 필터(NULL이면 전체, 10:PROJECT/20:USER)
+    IN i_limit_scope     TINYINT UNSIGNED,  -- 리밋 종류 필터(NULL이면 전체, 10:PROJECT/20:USER/30:COMPANY)
     IN i_action          TINYINT UNSIGNED,  -- 작업유형 필터(NULL이면 전체, 10:RESERVE/20:CONFIRM)
     IN i_game_user_id    VARCHAR(100),      -- 게임 유저 ID 필터(NULL이면 전체)
     IN i_from_created_at DATETIME,          -- 조회 시작일시(NULL이면 하한 없음)
@@ -26,7 +26,7 @@ BEGIN
     --        log_coupon_rate_limit의 모든 행이 개념적으로 프로젝트 단위 이벤트(company/user
     --        테이블처럼 프로젝트와 무관한 행 자체가 없음)라 i_developer_project_ids가 NULL이
     --        아니면(=DEVELOPER 호출) 항상 FIND_IN_SET 조건을 적용한다. project_id가 NULL인
-    --        행(identity 미해석 - project-identity-cache.service.ts 참고)은 FIND_IN_SET이
+    --        행(2026-12-04 이전의 인증 전 리젝트 이력)은 FIND_IN_SET이
     --        자연히 NULL(거짓)을 반환해 DEVELOPER에게는 항상 제외되고 SUPER_ADMIN만 볼 수 있다.
     --        total_count는 다른 목록 SP와 동일하게 COUNT(*) OVER()가 아니라 별도 서브쿼리 +
     --        LEFT JOIN ... ON TRUE 패턴으로 반환한다(offset이 범위를 벗어나 0행이 반환돼도
