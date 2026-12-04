@@ -307,7 +307,7 @@ VS Code 에디터의 `test/` 파일 타입체크에는 영향을 주지 않는�
 `.env.test`는 `.env`와 마찬가지로 gitignore 대상이라 각자 로컬에서만 관리한다.
 
 현재 8개 도메인(auth/company/project/user·user_role/campaign(+코드발급)/coupon-usage(S2S)/
-coupon-use-log/log-audit) 141개 테스트로 `docs/09~18`에 문서화된 API 전체를 커버한다. 새 API를
+coupon-use-log/log-audit) 143개 테스트로 `docs/09~18`에 문서화된 API 전체를 커버한다. 새 API를
 추가하면 해당 도메인 스펙 파일에 케이스를 이어 붙이고, 새 도메인이면 위 유틸을 재사용해
 `test/<domain>.e2e-spec.ts`를 신설한다.
 
