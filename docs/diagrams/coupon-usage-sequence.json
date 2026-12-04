@@ -1,0 +1,412 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Coupon Platform (멀티테넌트 쿠폰 발급·사용 플랫폼)",
+    "output": "docs/diagrams/coupon-usage-sequence.html",
+    "locale": "ko",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/trisakion0500/coupon_platform.git",
+      "provider": "github",
+      "revision": "493ccd81f82f897d34cd4c0a0b7521ad7efd8bbc"
+    },
+    "subtitle": "쿠폰 사용 reserve/confirm — S2S 인증부터 지급 결과 기록까지"
+  },
+  "participants": [
+    {
+      "id": "game",
+      "type": "external",
+      "label": "게임서버",
+      "sublabel": "CouponS2sClient",
+      "sources": [
+        {
+          "path": "test_game_server/src/sdk/CouponS2sClient.ts",
+          "line": 150,
+          "end_line": 160,
+          "label": "HMAC 서명 요청"
+        }
+      ]
+    },
+    {
+      "id": "guard",
+      "type": "security",
+      "label": "S2sAuthGuard",
+      "sublabel": "HMAC·nonce 검증",
+      "sources": [
+        {
+          "path": "backend/src/common/s2s-auth/s2s-auth.guard.ts",
+          "line": 76,
+          "end_line": 100,
+          "label": "인증 단계 순서"
+        },
+        {
+          "path": "backend/src/common/s2s-auth/s2s-auth.guard.ts",
+          "line": 210,
+          "end_line": 245,
+          "label": "nonce Redis·DB 폴백"
+        }
+      ]
+    },
+    {
+      "id": "rl",
+      "type": "security",
+      "label": "레이트리밋 가드",
+      "sublabel": "프로젝트·회사·유저",
+      "sources": [
+        {
+          "path": "backend/src/coupon-usage/coupon-usage.rate-limit.guard.ts",
+          "line": 81,
+          "end_line": 121,
+          "label": "3단계 소비·refund"
+        },
+        {
+          "path": "backend/src/coupon-usage/coupon-usage.controller.ts",
+          "line": 42,
+          "end_line": 62,
+          "label": "가드 순서 지정"
+        }
+      ]
+    },
+    {
+      "id": "svc",
+      "type": "backend",
+      "label": "CouponUsageService",
+      "sublabel": "reserve·confirm",
+      "sources": [
+        {
+          "path": "backend/src/coupon-usage/coupon-usage.service.ts",
+          "line": 118,
+          "end_line": 215,
+          "label": "reserve"
+        },
+        {
+          "path": "backend/src/coupon-usage/coupon-usage.service.ts",
+          "line": 225,
+          "end_line": 313,
+          "label": "confirm"
+        }
+      ]
+    },
+    {
+      "id": "redis",
+      "type": "database",
+      "label": "Redis",
+      "sublabel": "선택 · fail-open",
+      "sources": [
+        {
+          "path": "backend/src/common/redis/redis.service.ts",
+          "line": 31,
+          "end_line": 48,
+          "label": "REDIS_ENABLED 연결"
+        },
+        {
+          "path": "backend/src/coupon-usage/sliding-window-counter-limiter.ts",
+          "line": 43,
+          "end_line": 79,
+          "label": "슬라이딩 윈도 카운터"
+        }
+      ]
+    },
+    {
+      "id": "maindb",
+      "type": "database",
+      "label": "메인 DB",
+      "sublabel": "MySQL SP",
+      "sources": [
+        {
+          "path": "database/procedures/SP_COUPON_RESERVE.sql",
+          "line": 9,
+          "end_line": 47,
+          "label": "reserve 잠금 순서"
+        },
+        {
+          "path": "database/procedures/SP_COUPON_CONFIRM.sql",
+          "line": 9,
+          "end_line": 25,
+          "label": "confirm 멱등 갱신"
+        },
+        {
+          "path": "backend/src/common/s2s-auth/s2s-auth.guard.ts",
+          "line": 145,
+          "end_line": 155,
+          "label": "API Key 조회"
+        }
+      ]
+    },
+    {
+      "id": "logdb",
+      "type": "database",
+      "label": "로그 DB",
+      "sublabel": "log_coupon_use",
+      "sources": [
+        {
+          "path": "backend/src/coupon-usage/coupon-usage.service.ts",
+          "line": 422,
+          "end_line": 435,
+          "label": "사용 시도 기록"
+        },
+        {
+          "path": "backend/src/common/database/log-sp-executor.service.ts",
+          "line": 57,
+          "end_line": 65,
+          "label": "실패 흡수"
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "from": 150,
+      "to": 470,
+      "label": "S2S 인증"
+    },
+    {
+      "from": 480,
+      "to": 600,
+      "label": "레이트리밋"
+    },
+    {
+      "from": 610,
+      "to": 850,
+      "label": "reserve = 즉시 소모 확정"
+    },
+    {
+      "from": 860,
+      "to": 1160,
+      "label": "confirm = 지급 결과 기록"
+    }
+  ],
+  "messages": [
+    {
+      "id": "reserve-req",
+      "from": "game",
+      "to": "guard",
+      "y": 165,
+      "label": "POST /v1/coupons/:code/reserve",
+      "variant": "emphasis",
+      "note": "X-API-Key · Timestamp · Nonce · HMAC 서명 헤더"
+    },
+    {
+      "id": "key-lookup",
+      "from": "guard",
+      "to": "maindb",
+      "y": 230,
+      "label": "SP_PROJECT_GET_BY_API_KEY",
+      "note": "DB 없이 타임스탬프 범위부터 먼저 검사"
+    },
+    {
+      "id": "key-row",
+      "from": "maindb",
+      "to": "guard",
+      "y": 295,
+      "label": "project · 암호화 Secret",
+      "variant": "return",
+      "note": "Secret 복호화 후 현재·유예 Secret으로 서명 비교"
+    },
+    {
+      "id": "nonce",
+      "from": "guard",
+      "to": "redis",
+      "y": 360,
+      "label": "nonce SET NX EX",
+      "variant": "security",
+      "note": "Redis 장애 시 SP_NONCE_INSERT(UNIQUE)로 폴백"
+    },
+    {
+      "id": "nonce-ok",
+      "from": "redis",
+      "to": "guard",
+      "y": 425,
+      "label": "등록됨 (중복이면 10015)",
+      "variant": "return"
+    },
+    {
+      "id": "auth-pass",
+      "from": "guard",
+      "to": "rl",
+      "y": 455,
+      "label": "s2sProject 부착"
+    },
+    {
+      "id": "user-window",
+      "from": "rl",
+      "to": "redis",
+      "y": 495,
+      "label": "유저 윈도 INCR",
+      "variant": "security",
+      "note": "프로젝트·회사 버킷 먼저 소비, 거부 시 앞 토큰 반환 후 429"
+    },
+    {
+      "id": "user-window-ok",
+      "from": "redis",
+      "to": "rl",
+      "y": 580,
+      "label": "허용",
+      "variant": "return"
+    },
+    {
+      "id": "to-reserve",
+      "from": "rl",
+      "to": "svc",
+      "y": 625,
+      "label": "reserve(code, game_user_id)"
+    },
+    {
+      "id": "sp-reserve",
+      "from": "svc",
+      "to": "maindb",
+      "y": 655,
+      "label": "CALL SP_COUPON_RESERVE",
+      "variant": "emphasis",
+      "note": "멱등 재반환 확인 후 코드 → 캠페인 → 유저 한도 순 잠금, COMMIT"
+    },
+    {
+      "id": "reserve-row",
+      "from": "maindb",
+      "to": "svc",
+      "y": 740,
+      "label": "사용이력 행 / 31005·33001~33003",
+      "variant": "return"
+    },
+    {
+      "id": "reserve-log",
+      "from": "svc",
+      "to": "logdb",
+      "y": 770,
+      "label": "SP_LOG_COUPON_USE_CREATE",
+      "variant": "dashed",
+      "note": "성공·실패 모두 fire-and-forget, 실패는 흡수"
+    },
+    {
+      "id": "reserve-res",
+      "from": "svc",
+      "to": "game",
+      "y": 835,
+      "label": "200 reward_data",
+      "variant": "return"
+    },
+    {
+      "id": "confirm-req",
+      "from": "game",
+      "to": "guard",
+      "y": 875,
+      "label": "POST /v1/coupons/:code/confirm",
+      "variant": "emphasis",
+      "note": "보상 지급 후 호출, 위와 같은 인증·레이트리밋을 거침"
+    },
+    {
+      "id": "confirm-pass",
+      "from": "guard",
+      "to": "rl",
+      "y": 940,
+      "label": "인증 통과"
+    },
+    {
+      "id": "to-confirm",
+      "from": "rl",
+      "to": "svc",
+      "y": 970,
+      "label": "confirm(code, game_user_id)"
+    },
+    {
+      "id": "sp-confirm",
+      "from": "svc",
+      "to": "maindb",
+      "y": 1000,
+      "label": "CALL SP_COUPON_CONFIRM",
+      "variant": "emphasis",
+      "note": "confirmed_at IS NULL 조건부 UPDATE, 이미 확정이면 재반환"
+    },
+    {
+      "id": "confirm-row",
+      "from": "maindb",
+      "to": "svc",
+      "y": 1085,
+      "label": "confirmed_at / 31006",
+      "variant": "return"
+    },
+    {
+      "id": "confirm-log",
+      "from": "svc",
+      "to": "logdb",
+      "y": 1115,
+      "label": "SP_LOG_COUPON_USE_CREATE",
+      "variant": "dashed"
+    },
+    {
+      "id": "confirm-res",
+      "from": "svc",
+      "to": "game",
+      "y": 1145,
+      "label": "200 confirmed_at",
+      "variant": "return"
+    }
+  ],
+  "activations": [
+    {
+      "participant": "guard",
+      "from": 165,
+      "to": 455,
+      "type": "security"
+    },
+    {
+      "participant": "rl",
+      "from": 455,
+      "to": 625,
+      "type": "security"
+    },
+    {
+      "participant": "svc",
+      "from": 625,
+      "to": 835,
+      "type": "backend"
+    },
+    {
+      "participant": "guard",
+      "from": 875,
+      "to": 940,
+      "type": "security"
+    },
+    {
+      "participant": "rl",
+      "from": 940,
+      "to": 970,
+      "type": "security"
+    },
+    {
+      "participant": "svc",
+      "from": 970,
+      "to": 1145,
+      "type": "backend"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "reserve: 잠금 순서와 멱등성",
+      "items": [
+        "reserve 성공 = 즉시 소모 확정, 잠금은 코드 → 캠페인 → 사용자 한도 순서로 고정",
+        "사용이력을 먼저 INSERT한 뒤 한도를 FOR UPDATE로 재확인해 갭락 데드락을 피함",
+        "같은 코드·유저 재시도는 기존 사용이력 행을 그대로 재반환"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "confirm: 락 없는 기록",
+      "items": [
+        "코드·캠페인 상태를 바꾸지 않아 별도 락이 필요 없음",
+        "중복·동시 호출은 조건부 UPDATE로 무해하며 모두 같은 성공 응답"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "거부와 장애 처리",
+      "items": [
+        "레이트리밋 거부는 429 40001 + Retry-After, 초과 이력은 로그 DB에 별도 기록",
+        "Redis 장애 시 nonce는 DB로 폴백, 유저 한도는 통과(fail-open)",
+        "업무 실패는 log_coupon_use와 s2s-failure.log 양쪽에 남김"
+      ]
+    }
+  ]
+}

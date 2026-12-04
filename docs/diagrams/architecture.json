@@ -1,0 +1,338 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Coupon Platform (멀티테넌트 쿠폰 발급·사용 플랫폼)",
+    "output": "docs/diagrams/architecture.html",
+    "locale": "ko",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/trisakion0500/coupon_platform.git",
+      "provider": "github",
+      "revision": "493ccd81f82f897d34cd4c0a0b7521ad7efd8bbc"
+    },
+    "subtitle": "시스템 구성 — 관리 콘솔(JWT)과 게임서버(S2S HMAC) 두 입구, 메인·로그 DB 물리 분리"
+  },
+  "components": [
+    {
+      "id": "operator",
+      "type": "external",
+      "label": "운영자 브라우저",
+      "sublabel": "콘솔 사용자",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        130,
+        64
+      ],
+      "sources": [
+        {
+          "path": "frontend/src/api/client.ts",
+          "line": 12,
+          "end_line": 20,
+          "label": "Bearer 토큰 부착"
+        }
+      ]
+    },
+    {
+      "id": "console",
+      "type": "frontend",
+      "label": "관리 콘솔",
+      "sublabel": "React SPA · Vite :5174",
+      "pos": [
+        250,
+        40
+      ],
+      "size": [
+        170,
+        64
+      ],
+      "sources": [
+        {
+          "path": "frontend/vite.config.ts",
+          "line": 13,
+          "end_line": 16,
+          "label": "개발 서버 포트"
+        },
+        {
+          "path": "frontend/src/api/client.ts",
+          "line": 12,
+          "end_line": 20,
+          "label": "axios API 클라이언트"
+        }
+      ]
+    },
+    {
+      "id": "redis",
+      "type": "database",
+      "label": "Redis",
+      "sublabel": "선택 · REDIS_ENABLED",
+      "pos": [
+        650,
+        40
+      ],
+      "size": [
+        170,
+        64
+      ],
+      "sources": [
+        {
+          "path": "backend/src/common/redis/redis.service.ts",
+          "line": 31,
+          "end_line": 48,
+          "label": "ioredis 연결"
+        },
+        {
+          "path": "backend/src/common/s2s-auth/s2s-auth.guard.ts",
+          "line": 210,
+          "end_line": 233,
+          "label": "nonce SET NX·DB 폴백"
+        },
+        {
+          "path": "backend/src/coupon-usage/coupon-usage.rate-limit.guard.ts",
+          "line": 104,
+          "end_line": 115,
+          "label": "유저 단위 한도"
+        }
+      ]
+    },
+    {
+      "id": "game",
+      "type": "external",
+      "label": "게임서버",
+      "sublabel": "test_game_server · SDK",
+      "pos": [
+        200,
+        220
+      ],
+      "size": [
+        170,
+        70
+      ],
+      "sources": [
+        {
+          "path": "test_game_server/src/index.ts",
+          "line": 1,
+          "end_line": 9,
+          "label": "프로세스 엔트리"
+        },
+        {
+          "path": "test_game_server/src/sdk/CouponS2sClient.ts",
+          "line": 150,
+          "end_line": 160,
+          "label": "HMAC 서명 요청"
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "쿠폰 API 서버",
+      "sublabel": "NestJS :3001",
+      "pos": [
+        520,
+        210
+      ],
+      "size": [
+        240,
+        90
+      ],
+      "sources": [
+        {
+          "path": "backend/src/main.ts",
+          "line": 18,
+          "end_line": 81,
+          "label": "부트스트랩·리슨"
+        },
+        {
+          "path": "backend/src/coupon-usage/coupon-usage.controller.ts",
+          "line": 38,
+          "end_line": 45,
+          "label": "S2S /v1 라우트"
+        },
+        {
+          "path": "backend/src/common/jwt-auth/jwt-auth.guard.ts",
+          "line": 99,
+          "end_line": 115,
+          "label": "JWT 세션 검증"
+        }
+      ]
+    },
+    {
+      "id": "maindb",
+      "type": "database",
+      "label": "메인 DB",
+      "sublabel": "MySQL coupon_platform",
+      "pos": [
+        920,
+        210
+      ],
+      "size": [
+        200,
+        90
+      ],
+      "sources": [
+        {
+          "path": "backend/src/common/database/sp-executor.service.ts",
+          "line": 22,
+          "end_line": 36,
+          "label": "메인 커넥션 풀"
+        },
+        {
+          "path": "backend/src/common/s2s-auth/s2s-auth.guard.ts",
+          "line": 145,
+          "end_line": 150,
+          "label": "API Key 조회 SP"
+        }
+      ]
+    },
+    {
+      "id": "logdb",
+      "type": "database",
+      "label": "로그 DB",
+      "sublabel": "MySQL coupon_platform_log",
+      "pos": [
+        535,
+        420
+      ],
+      "size": [
+        210,
+        76
+      ],
+      "sources": [
+        {
+          "path": "backend/src/common/database/log-sp-executor.service.ts",
+          "line": 19,
+          "end_line": 59,
+          "label": "별도 풀·실패 흡수"
+        },
+        {
+          "path": "backend/src/coupon-usage/coupon-usage.service.ts",
+          "line": 431,
+          "end_line": 435,
+          "label": "쿠폰 사용 로그"
+        },
+        {
+          "path": "backend/src/coupon-usage/rate-limit-log.service.ts",
+          "line": 40,
+          "label": "레이트리밋 로그"
+        }
+      ]
+    },
+    {
+      "id": "batch",
+      "type": "backend",
+      "label": "크론 배치",
+      "sublabel": "node-cron · API 프로세스 내장",
+      "pos": [
+        920,
+        420
+      ],
+      "size": [
+        200,
+        76
+      ],
+      "sources": [
+        {
+          "path": "backend/src/common/campaign-expiry/campaign-expiry.service.ts",
+          "line": 74,
+          "end_line": 114,
+          "label": "캠페인 만료 배치"
+        },
+        {
+          "path": "backend/src/common/database/sp-executor.service.ts",
+          "line": 57,
+          "end_line": 80,
+          "label": "GET_LOCK 단독 실행"
+        },
+        {
+          "path": "backend/src/app.module.ts",
+          "line": 45,
+          "end_line": 49,
+          "label": "배치 모듈 등록"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "operator-console",
+      "from": "operator",
+      "to": "console",
+      "label": "화면 조작"
+    },
+    {
+      "id": "console-api",
+      "from": "console",
+      "to": "api",
+      "label": "REST · JWT"
+    },
+    {
+      "id": "game-api",
+      "from": "game",
+      "to": "api",
+      "label": "S2S HMAC /v1",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-redis",
+      "from": "api",
+      "to": "redis",
+      "label": "세션·nonce·유저 한도"
+    },
+    {
+      "id": "api-maindb",
+      "from": "api",
+      "to": "maindb",
+      "label": "도메인 SP 호출"
+    },
+    {
+      "id": "api-logdb",
+      "from": "api",
+      "to": "logdb",
+      "label": "감사·사용·한도 로그"
+    },
+    {
+      "id": "batch-maindb",
+      "from": "batch",
+      "to": "maindb",
+      "label": "만료·정리 SP"
+    },
+    {
+      "id": "batch-logdb",
+      "from": "batch",
+      "to": "logdb",
+      "label": "캠페인 만료 로그"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "인증 이원화",
+      "items": [
+        "콘솔: JWT + user_session 검증, Redis 세션 캐시 미스 시 DB SP로 확인",
+        "게임서버: API Key + HMAC-SHA256 서명, nonce는 Redis SET NX(장애 시 DB 폴백)",
+        "reserve/confirm은 S2S 인증 뒤 프로젝트·회사(인메모리)·유저(Redis) 3단계 레이트리밋"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "데이터 접근과 로그 분리",
+      "items": [
+        "모든 DB 접근은 Stored Procedure만 호출(mysql2, ORM·직접 SQL 없음)",
+        "로그 DB는 물리적으로 분리된 별도 풀, 적재 실패를 삼켜 메인 트랜잭션에 영향 없음"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "스케일아웃과 보조 도구",
+      "items": [
+        "크론 배치는 API 프로세스 안에서 돌고 MySQL GET_LOCK으로 레플리카 중 하나만 실행",
+        "보조 CLI: backend/src/scripts(fix-seed-phone, fix-seed-secret)",
+        "test_game_server는 검증용 SPTG_ SP로 메인 DB를 직접 조회해 시나리오 대상을 고름"
+      ]
+    }
+  ]
+}

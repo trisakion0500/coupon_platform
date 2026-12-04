@@ -1,0 +1,347 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Coupon Platform (멀티테넌트 쿠폰 발급·사용 플랫폼)",
+    "output": "docs/diagrams/code-issuance-workflow.html",
+    "locale": "ko",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/trisakion0500/coupon_platform.git",
+      "provider": "github",
+      "revision": "493ccd81f82f897d34cd4c0a0b7521ad7efd8bbc"
+    },
+    "subtitle": "쿠폰 코드 발급 — RANDOM 비동기 생성부터 실패 복구까지"
+  },
+  "lanes": [
+    {
+      "id": "console",
+      "label": "관리 콘솔"
+    },
+    {
+      "id": "loop",
+      "label": "백그라운드 생성 루프"
+    },
+    {
+      "id": "db",
+      "label": "메인 DB SP"
+    },
+    {
+      "id": "recovery",
+      "label": "실패·복구",
+      "variant": "exception"
+    }
+  ],
+  "mainPath": [
+    "issue_req",
+    "issue_sp",
+    "gen_loop",
+    "gen_one",
+    "complete"
+  ],
+  "nodes": [
+    {
+      "id": "issue_req",
+      "lane": "console",
+      "col": 0,
+      "type": "frontend",
+      "label": "코드 발급 요청",
+      "sublabel": "POST /codes",
+      "sources": [
+        {
+          "path": "backend/src/campaign/campaign-code.service.ts",
+          "line": 166,
+          "end_line": 191,
+          "label": "issueCodes"
+        }
+      ]
+    },
+    {
+      "id": "issue_sp",
+      "lane": "db",
+      "col": 1,
+      "type": "database",
+      "label": "발급 선점",
+      "sublabel": "CODE_ISSUE · 대기→진행중",
+      "tag": "캠페인당 1회",
+      "sources": [
+        {
+          "path": "database/procedures/SP_CAMPAIGN_CODE_ISSUE.sql",
+          "line": 116,
+          "end_line": 133,
+          "label": "조건부 선점 UPDATE"
+        }
+      ]
+    },
+    {
+      "id": "fixed_done",
+      "lane": "db",
+      "col": 2,
+      "type": "database",
+      "label": "FIXED 즉시 완료",
+      "sublabel": "같은 SP에서 동기 처리",
+      "sources": [
+        {
+          "path": "database/procedures/SP_CAMPAIGN_CODE_ISSUE.sql",
+          "line": 133,
+          "end_line": 154,
+          "label": "FIXED 완료·INSERT"
+        }
+      ]
+    },
+    {
+      "id": "gen_loop",
+      "lane": "loop",
+      "col": 2,
+      "type": "backend",
+      "label": "RANDOM 생성 루프",
+      "sublabel": "응답 후 인메모리 실행",
+      "tag": "fire-and-forget",
+      "sources": [
+        {
+          "path": "backend/src/campaign/campaign-code.service.ts",
+          "line": 213,
+          "end_line": 219,
+          "label": "루프 시작"
+        },
+        {
+          "path": "backend/src/campaign/campaign-code.service.ts",
+          "line": 373,
+          "end_line": 445,
+          "label": "generateRandomCodes"
+        }
+      ]
+    },
+    {
+      "id": "gen_one",
+      "lane": "db",
+      "col": 3,
+      "type": "database",
+      "label": "코드 1건 생성",
+      "sublabel": "GENERATE_ONE × N",
+      "sources": [
+        {
+          "path": "database/procedures/SP_CAMPAIGN_CODE_GENERATE_ONE.sql",
+          "line": 89,
+          "end_line": 100,
+          "label": "슬롯 예약·1062 흡수"
+        }
+      ]
+    },
+    {
+      "id": "retry_policy",
+      "lane": "loop",
+      "col": 3,
+      "type": "backend",
+      "label": "재시도 정책",
+      "sublabel": "충돌 즉시 · 오류 backoff",
+      "sources": [
+        {
+          "path": "backend/src/campaign/campaign-code.service.ts",
+          "line": 389,
+          "end_line": 433,
+          "label": "32001·50001 분기"
+        },
+        {
+          "path": "backend/src/campaign/campaign-code.service.ts",
+          "line": 494,
+          "end_line": 498,
+          "label": "backoff + jitter"
+        }
+      ]
+    },
+    {
+      "id": "complete",
+      "lane": "db",
+      "col": 4,
+      "type": "database",
+      "label": "완료",
+      "sublabel": "generation 3",
+      "sources": [
+        {
+          "path": "database/procedures/SP_CAMPAIGN_CODE_GENERATION_COMPLETE.sql",
+          "label": "진행중일 때만 완료 전이"
+        }
+      ]
+    },
+    {
+      "id": "stale",
+      "lane": "recovery",
+      "col": 3,
+      "type": "security",
+      "label": "정체 감지 크론",
+      "sublabel": "경고 로그만 남김",
+      "sources": [
+        {
+          "path": "backend/src/common/code-generation-stale-monitor/code-generation-stale-monitor.service.ts",
+          "line": 20,
+          "end_line": 32,
+          "label": "감지 전용"
+        }
+      ]
+    },
+    {
+      "id": "abort",
+      "lane": "recovery",
+      "col": 4,
+      "type": "security",
+      "label": "관리자 abort",
+      "sublabel": "정체 확인 후 수동",
+      "sources": [
+        {
+          "path": "database/procedures/SP_CAMPAIGN_CODE_ABORT.sql",
+          "line": 81,
+          "end_line": 92,
+          "label": "updated_at 정체 재확인"
+        }
+      ]
+    },
+    {
+      "id": "failed",
+      "lane": "recovery",
+      "col": 5,
+      "type": "security",
+      "label": "실패",
+      "sublabel": "generation 4",
+      "sources": [
+        {
+          "path": "backend/src/campaign/campaign-code.service.ts",
+          "line": 469,
+          "end_line": 474,
+          "label": "GENERATION_FAIL 호출"
+        }
+      ]
+    },
+    {
+      "id": "retry_req",
+      "lane": "console",
+      "col": 5,
+      "type": "frontend",
+      "label": "재시도 요청",
+      "sublabel": "POST /codes/retry",
+      "sources": [
+        {
+          "path": "backend/src/campaign/campaign-code.service.ts",
+          "line": 231,
+          "end_line": 260,
+          "label": "retryCodeIssuance"
+        },
+        {
+          "path": "database/procedures/SP_CAMPAIGN_CODE_RETRY.sql",
+          "line": 51,
+          "label": "실패→진행중 조건부"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-issue",
+      "from": "issue_req",
+      "to": "issue_sp",
+      "label": "선점 시도",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-fixed",
+      "from": "issue_sp",
+      "to": "fixed_done",
+      "label": "FIXED",
+      "role": "branch"
+    },
+    {
+      "id": "e-random",
+      "from": "issue_sp",
+      "to": "gen_loop",
+      "label": "RANDOM",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-loop",
+      "from": "gen_loop",
+      "to": "gen_one",
+      "label": "1건씩 반복",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-err",
+      "from": "gen_one",
+      "to": "retry_policy",
+      "label": "32001·50001",
+      "role": "error",
+      "variant": "security"
+    },
+    {
+      "id": "e-complete",
+      "from": "gen_one",
+      "to": "complete",
+      "label": "목표 수량 도달",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-exhaust",
+      "from": "retry_policy",
+      "to": "failed",
+      "label": "재시도 소진",
+      "role": "error",
+      "variant": "security"
+    },
+    {
+      "id": "e-stale",
+      "from": "stale",
+      "to": "abort",
+      "label": "정체 경고",
+      "variant": "dashed",
+      "role": "async"
+    },
+    {
+      "id": "e-abort",
+      "from": "abort",
+      "to": "failed",
+      "label": "RANDOM→실패",
+      "role": "error"
+    },
+    {
+      "id": "e-retry",
+      "from": "failed",
+      "to": "retry_req",
+      "label": "관리자 재시도",
+      "role": "branch"
+    },
+    {
+      "id": "e-resume",
+      "from": "retry_req",
+      "to": "gen_loop",
+      "label": "남은 수량부터 재개",
+      "role": "return",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "선점과 멱등성",
+      "items": [
+        "발급은 캠페인당 1회, 대기→진행중 조건부 UPDATE가 동시 요청을 막는 락 역할",
+        "코드 발급은 승인 상태와 무관하게 가능, 종료(status 4) 캠페인만 차단"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "RANDOM 재시도 규칙",
+      "items": [
+        "코드값 충돌(32001)은 지연 없이 새 값으로 재추첨",
+        "DB 일시 오류(50001)는 exponential backoff + jitter, 소진 시 실패 전이",
+        "재시도는 이미 만든 코드를 두고 남은 수량만 이어서 생성"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "정체 복구는 사람이",
+      "items": [
+        "루프가 인메모리라 재배포 시 끊김 → 크론은 감지·경고만, 자동 복구 없음",
+        "abort는 updated_at 무진행 시간을 SP가 재확인, FIXED는 대기로 되돌림"
+      ]
+    }
+  ]
+}
