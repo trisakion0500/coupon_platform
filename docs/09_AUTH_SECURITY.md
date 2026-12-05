@@ -335,7 +335,7 @@ GET /coupon-rate-limit-logs
 | --------------- | ---- | -------------------------------------------------- |
 | company_id      | N    | 회사 ID(SUPER_ADMIN만 유효, DEVELOPER는 본인 소속으로 고정 스코핑) |
 | project_id      | N    | 프로젝트 ID                                        |
-| limit_scope     | N    | 리밋 종류(10:PROJECT, 20:USER)                     |
+| limit_scope     | N    | 리밋 종류(10:PROJECT, 20:USER, 30:COMPANY)         |
 | action          | N    | 작업 유형(10:RESERVE, 20:CONFIRM)                  |
 | game_user_id    | N    | 게임 유저 ID                                       |
 | from_created_at | N    | 시작 일시                                          |
