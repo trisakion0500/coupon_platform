@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - /
+      - /backend
+      - /frontend
+      - /test_game_server
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Seoul
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # 메이저 업데이트는 호환성 확인이 필요해 수동으로 올린다(보안 업데이트 PR에는 적용되지 않음).
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-major
