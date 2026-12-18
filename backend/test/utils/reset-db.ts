@@ -3,7 +3,7 @@ import { join } from 'path';
 import { ConfigService } from '@nestjs/config';
 import mysql from 'mysql2/promise';
 import { CryptoService } from '../../src/common/crypto/crypto.service';
-import { loadE2eEnv } from './env';
+import { assertE2eDatabase, loadE2eEnv } from './env';
 
 /** src/scripts/fix-seed-phone.ts와 동일한 더미값 — 시드 계정 phone_number를 실제 로컬
  * ENCRYPTION_KEY로 복호화 가능하게 다시 암호화하는 데 쓴다. */
@@ -46,11 +46,9 @@ function extractSeedInserts(ddlPath: string): string[] {
 }
 
 /**
- * E2E 테스트 전용 DB 리셋 — 기본은 별도 테스트 DB를 두지 않고 실제 로컬 개발 DB
- * (`coupon_platform`/`coupon_platform_log`)를 그대로 재사용하되(2026-07-24 "E2E는 개발 DB를
- * 리셋 가능한 것으로 취급한다" 결정), `.env.test`로 DB 접속 정보만 오버라이드해 완전히 분리된
- * 전용 테스트 DB를 쓸 수도 있다(2026-07-26, `loadE2eEnv` 참고 — `.env.test`가 없으면 이전과
- * 동일하게 `.env`만 쓴다). 매 실행마다 전 테이블을 TRUNCATE한 뒤 `all_tables.sql`의 시드
+ * E2E 테스트 전용 DB 리셋 — `.env.test`에 지정한 전용 DB만 대상으로 한다. 로컬 호스트의
+ * `_e2e`로 끝나는 DB가 아니면(`.env.test`가 없는 경우 포함) 접속하기 전에 예외로 멈춘다
+ * (`assertE2eDatabase` 참고). 매 실행마다 전 테이블을 TRUNCATE한 뒤 `all_tables.sql`의 시드
  * 데이터(company/project/user/user_role)만 다시 채운다. `npm run test:e2e`의 Jest globalSetup으로
  * 매번 자동 실행되고, `ts-node`로 단독 실행(`npm run test:e2e:reset`)도 가능하다.
  *
@@ -58,6 +56,8 @@ function extractSeedInserts(ddlPath: string): string[] {
  */
 export async function resetDatabase(): Promise<void> {
   const env = loadE2eEnv();
+  assertE2eDatabase(env);
+
   const configService = {
     getOrThrow: (key: string) => env[key],
   } as unknown as ConfigService;
