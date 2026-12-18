@@ -255,6 +255,34 @@ describe('CouponUsageService', () => {
       );
     });
 
+    it.each([
+      [9000, 9000],
+      [undefined, null],
+    ])(
+      'passes coupon_code_usage_id %p to the SP as %p',
+      async (usageId, expected) => {
+        spExecutor.callProcedure.mockResolvedValueOnce({
+          result: 0,
+          data: [confirmRow],
+        });
+
+        await service.confirm(
+          10,
+          'CO1',
+          'PJ1',
+          '23A4-B7C9-DEF2',
+          'player_1001',
+          '203.0.113.10',
+          usageId,
+        );
+
+        expect(spExecutor.callProcedure).toHaveBeenCalledWith(
+          'SP_COUPON_CONFIRM',
+          [10, '23A4-B7C9-DEF2', 'player_1001', expected],
+        );
+      },
+    );
+
     it('throws COUPON_CODE_NOT_FOUND on 31005', async () => {
       spExecutor.callProcedure.mockResolvedValueOnce({ result: 31005 });
 
@@ -340,6 +368,7 @@ describe('CouponUsageService', () => {
         result: 0,
         data: [
           {
+            coupon_code_usage_id: 9000,
             code_value: '23A4-B7C9-DEF2',
             game_user_id: 'player_1001',
             coupon_campaign_id: 100,
@@ -357,6 +386,7 @@ describe('CouponUsageService', () => {
       expect(result).toEqual({
         items: [
           {
+            coupon_code_usage_id: 9000,
             code_value: '23A4-B7C9-DEF2',
             game_user_id: 'player_1001',
             coupon_campaign_id: 100,
@@ -376,6 +406,7 @@ describe('CouponUsageService', () => {
         result: 0,
         data: [
           {
+            coupon_code_usage_id: 9000,
             code_value: '23A4-B7C9-DEF2',
             game_user_id: 'player_1001',
             coupon_campaign_id: 100,
@@ -397,6 +428,7 @@ describe('CouponUsageService', () => {
         total_count: 5,
         items: [
           {
+            coupon_code_usage_id: 9000,
             code_value: '23A4-B7C9-DEF2',
             game_user_id: 'player_1001',
             coupon_campaign_id: 100,

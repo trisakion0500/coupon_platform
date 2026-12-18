@@ -127,18 +127,27 @@ S2S (1.2 참고)
 
 ```json
 {
-  "game_user_id": "player_1001"
+  "game_user_id": "player_1001",
+  "coupon_code_usage_id": 9000
 }
 ```
+
+| Name | Required | Description |
+|---|---|---|
+| game_user_id | Y | 게임서버 유저 식별자 |
+| coupon_code_usage_id | N | reserve 응답(또는 3장 미컨슘 조회)의 사용 기록 ID. 생략 가능하지만 항상 보내는 것을 권장한다 |
 
 ### Validation
 
 - `game_user_id` 필수, 최대 100자
+- `coupon_code_usage_id` 선택, 1 이상의 정수(JSON 숫자). 문자열이면 30002
 
 ### Processing
 
 1. `coupon_code` 조회 (`project_id`+`code_value`) — 없으면 31005
-2. `coupon_code_usage` 조회 (`coupon_code_id`+`game_user_id` 매칭) — 없으면 31006 (reserve를 먼저 호출한 적 없거나, reserve 때와 다른 `game_user_id`로 호출한 경우 포함)
+2. `coupon_code_usage` 조회 — 없으면 31006
+   - `coupon_code_usage_id`를 보낸 경우: 그 ID이면서 `coupon_code_id`+`game_user_id`까지 일치하는 행만 처리한다. 다른 유저/코드/프로젝트의 ID는 사유를 구분하지 않고 31006이다
+   - 생략한 경우: `coupon_code_id`+`game_user_id` 매칭 1건을 처리한다 (reserve를 먼저 호출한 적 없거나, reserve 때와 다른 `game_user_id`로 호출했으면 31006)
 3. 이미 `confirmed_at`이 있으면 상태 변경 없이 기존 값 그대로 200 OK (멱등 처리)
 4. 없으면 `confirmed_at = NOW()` 기록 후 200 OK
 
@@ -146,6 +155,11 @@ S2S (1.2 참고)
 
 - confirm은 `coupon_code`/`coupon_campaign`의 어떤 상태도 바꾸지 않는다 — 소모 확정은 이미 reserve에서 끝났고, confirm은 지급 결과 보고일 뿐이다
 - 재시도로 두 번 이상 호출돼도 무해하므로 별도 락을 걸지 않는다([08_COUPON_USAGE_SCENARIO.md](./08_COUPON_USAGE_SCENARIO.md) 2.2 참고)
+- **`use_limit_per_user>1`인 FIXED 코드는 `coupon_code_usage_id`를 반드시 보내야 한다** — 같은 코드+유저의 사용 기록이 여러 건이라, 생략하면 몇 번을 호출해도 그중 1건만 확인 처리되고 나머지는 미컨슘으로 남는다. 생략을 허용하는 것은 기존 클라이언트 호환을 위해서다
+
+### 배포 시 주의
+
+`coupon_code_usage_id` 추가는 API로는 하위호환이지만, `SP_COUPON_CONFIRM`의 인자 수가 3개에서 4개로 바뀌었으므로 **DB SP와 백엔드를 함께 배포해야 한다** — 한쪽만 배포된 동안에는 인자 수가 맞지 않아 confirm 호출이 모두 실패한다. 실운영 환경이라면 기존 SP를 그대로 두고 V2 SP(예: `SP_COUPON_CONFIRM_V2`)를 따로 추가해, SP를 먼저 배포해도 기존 백엔드가 계속 동작하게 하고 구버전 백엔드가 모두 내려간 뒤 기존 SP를 제거하는 방식을 권장한다.
 
 ### Response
 
@@ -164,8 +178,9 @@ S2S (1.2 참고)
 | Result Code | HTTP | 설명 |
 |---|---|---|
 | 30001 | 400 | `game_user_id` 누락 |
+| 30002 | 400 | `coupon_code_usage_id` 형식 오류 |
 | 31005 | 404 | 쿠폰 코드 없음 |
-| 31006 | 404 | 소모 기록 없음(reserve 안 된 코드에 confirm 시도) |
+| 31006 | 404 | 소모 기록 없음(reserve 안 된 코드에 confirm 시도, 또는 `coupon_code_usage_id`가 코드/유저와 불일치) |
 
 ---
 
@@ -234,6 +249,7 @@ ORDER BY created_at ASC
   "data": {
     "items": [
       {
+        "coupon_code_usage_id": 9000,
         "code_value": "23A4-B7C9-DEF2",
         "game_user_id": "player_1001",
         "coupon_campaign_id": 100,
@@ -258,6 +274,7 @@ ORDER BY created_at ASC
     "total_count": 5,
     "items": [
       {
+        "coupon_code_usage_id": 9000,
         "code_value": "23A4-B7C9-DEF2",
         "game_user_id": "player_1001",
         "coupon_campaign_id": 100,

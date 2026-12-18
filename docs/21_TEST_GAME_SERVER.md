@@ -332,7 +332,8 @@ export class CouponS2sClient {
   constructor(options: CouponS2sClientOptions);
 
   reserve(codeValue: string, gameUserId: string): Promise<ReserveResult>;
-  confirm(codeValue: string, gameUserId: string): Promise<ConfirmResult>;
+  // couponCodeUsageId는 reserve 응답의 coupon_code_usage_id — 유저당 한도가 2 이상이면 필수로 취급한다
+  confirm(codeValue: string, gameUserId: string, couponCodeUsageId?: number): Promise<ConfirmResult>;
 
   // game_user_id 지정 시 특정유저 모드, 미지정 시 page/pageSize 필수(전체유저 모드) — 20_COUPON_USAGE_API.md 3장
   getUnconfirmed(params: { gameUserId?: string; campaignId?: number; page?: number; pageSize?: number }): Promise<UnconfirmedResult>;

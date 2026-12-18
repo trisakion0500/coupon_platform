@@ -2127,9 +2127,10 @@ DELIMITER ;
 DROP PROCEDURE IF EXISTS `SP_COUPON_CONFIRM`;
 DELIMITER $$
 CREATE PROCEDURE `SP_COUPON_CONFIRM` (
-    IN i_project_id   BIGINT UNSIGNED,  -- S2S 인증으로 스코핑된 project_id
-    IN i_code_value   VARCHAR(50),      -- coupon_code.code_value
-    IN i_game_user_id VARCHAR(100)      -- 게임서버 유저 식별자
+    IN i_project_id           BIGINT UNSIGNED,  -- S2S 인증으로 스코핑된 project_id
+    IN i_code_value           VARCHAR(50),      -- coupon_code.code_value
+    IN i_game_user_id         VARCHAR(100),     -- 게임서버 유저 식별자
+    IN i_coupon_code_usage_id BIGINT UNSIGNED   -- reserve가 반환한 사용 기록 ID (NULL이면 코드+유저로만 조회)
 ) COMMENT '쿠폰 사용 지급결과 기록 - confirm (20_COUPON_USAGE_API.md 2.2)'
 BEGIN
     -- ------------------------------------------------------------------------------------------------------------ --
@@ -2140,8 +2141,14 @@ BEGIN
     --        확정은 이미 reserve에서 끝남) 별도 락이 필요 없다 - 재시도로 두 번 호출돼도
     --        confirmed_at을 같은 값으로 다시 쓰는 것뿐이라 무해하다.
     --        1) 코드 조회(project_id+code_value) - 없으면 31005
-    --        2) coupon_code_usage 조회(coupon_code_id+game_user_id 매칭) - 없으면 31006
-    --           (reserve를 먼저 호출한 적 없거나, reserve 때와 다른 game_user_id로 호출한 경우)
+    --        2) coupon_code_usage 조회 - 없으면 31006
+    --           2-1) i_coupon_code_usage_id가 있으면 그 행이 이 코드+유저의 기록일 때만 처리한다.
+    --                coupon_code_id는 1)에서 project_id로 스코핑해 얻은 값이라 다른 프로젝트의
+    --                기록도 함께 걸러진다. 불일치 사유는 구분하지 않고 전부 31006이다(다른
+    --                유저/코드의 기록 존재 여부를 노출하지 않기 위함).
+    --           2-2) NULL이면 coupon_code_id+game_user_id로 1건만 찾는다(ID를 보내지 않는 기존
+    --                클라이언트 호환). use_limit_per_user>1인 FIXED 코드는 같은 조합의 행이 여러
+    --                개라 어느 행인지 특정할 수 없으므로, 이 경우 호출자가 ID를 보내야 한다.
     --        3) 이미 confirmed_at이 있으면 그대로 재반환(멱등), 없으면 조건부 UPDATE(`WHERE
     --           confirmed_at IS NULL`)로 기록 후 재조회해 반환 - 조건부 UPDATE로 감싼 것은
     --           동시 confirm 호출 시 ROW_COUNT()=0이 나더라도(=경쟁에서 짐) 에러로 취급하지
@@ -2174,10 +2181,18 @@ BEGIN
             LEAVE proc_block;
         END IF;
 
-        SELECT `coupon_code_usage_id`, `confirmed_at` INTO v_usage_id, v_confirmed_at
-        FROM `coupon_code_usage`
-        WHERE `coupon_code_id` = v_coupon_code_id AND `game_user_id` = i_game_user_id
-        LIMIT 1;
+        IF i_coupon_code_usage_id IS NOT NULL THEN
+            SELECT `coupon_code_usage_id`, `confirmed_at` INTO v_usage_id, v_confirmed_at
+            FROM `coupon_code_usage`
+            WHERE `coupon_code_usage_id` = i_coupon_code_usage_id
+              AND `coupon_code_id` = v_coupon_code_id
+              AND `game_user_id` = i_game_user_id;
+        ELSE
+            SELECT `coupon_code_usage_id`, `confirmed_at` INTO v_usage_id, v_confirmed_at
+            FROM `coupon_code_usage`
+            WHERE `coupon_code_id` = v_coupon_code_id AND `game_user_id` = i_game_user_id
+            LIMIT 1;
+        END IF;
 
         IF v_usage_id IS NULL THEN
             SELECT 31006 AS RESULT;
@@ -2392,6 +2407,7 @@ BEGIN
     --        code_value/reward_data는 coupon_code_usage에 비정규화돼 있지 않아 coupon_code/
     --        coupon_campaign을 조인해서 가져온다. 정렬은 게임서버가 오래된 미지급 건부터
     --        재처리하기 유리하도록 created_at ASC로 고정한다(오래된 순).
+    --        coupon_code_usage_id는 게임서버가 confirm 재시도 시 대상 기록을 특정하는 데 쓴다.
     -- ------------------------------------------------------------------------------------------------------------ --
     DECLARE sql_state     CHAR(5)      DEFAULT '00000';
     DECLARE error_no      INT          DEFAULT 0;
@@ -2412,7 +2428,7 @@ BEGIN
 
         SELECT 0 AS RESULT;
         SELECT
-            pg.`code_value`, pg.`game_user_id`, pg.`coupon_campaign_id`,
+            pg.`coupon_code_usage_id`, pg.`code_value`, pg.`game_user_id`, pg.`coupon_campaign_id`,
             pg.`reward_data`, pg.`created_at`,
             cnt.`total_count`
         FROM (
@@ -2424,7 +2440,7 @@ BEGIN
               AND (i_campaign_id IS NULL OR `coupon_campaign_id` = i_campaign_id)
         ) cnt
         LEFT JOIN (
-            SELECT co.`code_value`, ccu.`game_user_id`, ccu.`coupon_campaign_id`,
+            SELECT ccu.`coupon_code_usage_id`, co.`code_value`, ccu.`game_user_id`, ccu.`coupon_campaign_id`,
                    ca.`reward_data`, ccu.`created_at`
             FROM `coupon_code_usage` ccu
             JOIN `coupon_code` co ON co.`coupon_code_id` = ccu.`coupon_code_id`

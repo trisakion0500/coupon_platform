@@ -53,6 +53,7 @@ interface CodeLookupRow {
 
 /** SP_COUPON_UNCONFIRMED_LIST 반환 행 — 두 모드(특정유저/전체유저) 공통. */
 interface UnconfirmedRow {
+  coupon_code_usage_id: number | null;
   code_value: string | null;
   game_user_id: string;
   coupon_campaign_id: number | null;
@@ -62,6 +63,7 @@ interface UnconfirmedRow {
 }
 
 export interface UnconfirmedItem {
+  coupon_code_usage_id: number;
   code_value: string;
   game_user_id: string;
   coupon_campaign_id: number;
@@ -221,6 +223,9 @@ export class CouponUsageService {
    * 함께 내려주는 coupon_campaign_id는 여기서 걸러진다(15_LOG_AUDIT_API.md 구현 때 확립한
    * "응답 객체는 항상 명시적으로 재구성" 원칙과 동일). `gameUserId` 누락 체크는 `reserve`와
    * 동일한 이유로 가장 먼저 수행하고, 실패는 동일하게 {@link logS2sFailure}로도 남긴다.
+   *
+   * `couponCodeUsageId`(reserve 응답의 사용 기록 ID)를 넘기면 그 기록만 처리하고, 생략하면
+   * 코드+유저로 찾은 1건을 처리한다(ID를 보내지 않는 기존 클라이언트 호환).
    */
   async confirm(
     projectId: number,
@@ -229,6 +234,7 @@ export class CouponUsageService {
     codeValue: string,
     gameUserId: string | undefined,
     callerIp: string | null,
+    couponCodeUsageId?: number,
   ): Promise<ConfirmResult> {
     if (gameUserId === undefined) {
       this.logS2sFailure(
@@ -241,12 +247,20 @@ export class CouponUsageService {
       throw new BusinessException(ResultCode.REQUIRED_FIELD_MISSING);
     }
 
+    const failureParams: Record<string, string> = {
+      code: codeValue,
+      game_user_id: gameUserId,
+    };
+    if (couponCodeUsageId != null) {
+      failureParams.coupon_code_usage_id = String(couponCodeUsageId);
+    }
+
     let result: number;
     let data: ConfirmRow[] | undefined;
     try {
       ({ result, data } = await this.spExecutor.callProcedure<ConfirmRow[]>(
         'SP_COUPON_CONFIRM',
-        [projectId, codeValue, gameUserId],
+        [projectId, codeValue, gameUserId, couponCodeUsageId ?? null],
       ));
     } catch (err) {
       // reserve()와 동일한 이유(위 주석 참고) — DB 시스템 오류도 s2s-failure.log에 남긴다.
@@ -255,7 +269,7 @@ export class CouponUsageService {
           companyCode,
           projectCode,
           null,
-          { code: codeValue, game_user_id: gameUserId },
+          failureParams,
           err.resultCode,
         );
       }
@@ -297,7 +311,7 @@ export class CouponUsageService {
       companyCode,
       projectCode,
       campaignId,
-      { code: codeValue, game_user_id: gameUserId },
+      failureParams,
       result,
     );
 
@@ -358,6 +372,7 @@ export class CouponUsageService {
           row.coupon_campaign_id !== null,
       )
       .map((row) => ({
+        coupon_code_usage_id: row.coupon_code_usage_id!,
         code_value: row.code_value!,
         game_user_id: row.game_user_id,
         coupon_campaign_id: row.coupon_campaign_id,

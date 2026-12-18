@@ -23,6 +23,7 @@ BEGIN
     --        code_value/reward_data는 coupon_code_usage에 비정규화돼 있지 않아 coupon_code/
     --        coupon_campaign을 조인해서 가져온다. 정렬은 게임서버가 오래된 미지급 건부터
     --        재처리하기 유리하도록 created_at ASC로 고정한다(오래된 순).
+    --        coupon_code_usage_id는 게임서버가 confirm 재시도 시 대상 기록을 특정하는 데 쓴다.
     -- ------------------------------------------------------------------------------------------------------------ --
     DECLARE sql_state     CHAR(5)      DEFAULT '00000';
     DECLARE error_no      INT          DEFAULT 0;
@@ -43,7 +44,7 @@ BEGIN
 
         SELECT 0 AS RESULT;
         SELECT
-            pg.`code_value`, pg.`game_user_id`, pg.`coupon_campaign_id`,
+            pg.`coupon_code_usage_id`, pg.`code_value`, pg.`game_user_id`, pg.`coupon_campaign_id`,
             pg.`reward_data`, pg.`created_at`,
             cnt.`total_count`
         FROM (
@@ -55,7 +56,7 @@ BEGIN
               AND (i_campaign_id IS NULL OR `coupon_campaign_id` = i_campaign_id)
         ) cnt
         LEFT JOIN (
-            SELECT co.`code_value`, ccu.`game_user_id`, ccu.`coupon_campaign_id`,
+            SELECT ccu.`coupon_code_usage_id`, co.`code_value`, ccu.`game_user_id`, ccu.`coupon_campaign_id`,
                    ca.`reward_data`, ccu.`created_at`
             FROM `coupon_code_usage` ccu
             JOIN `coupon_code` co ON co.`coupon_code_id` = ccu.`coupon_code_id`

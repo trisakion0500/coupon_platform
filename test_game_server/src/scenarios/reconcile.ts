@@ -31,7 +31,7 @@ export async function runReconcile(ctx: ScenarioContext): Promise<ScenarioRunRes
     retried += 1;
     const started = Date.now();
     try {
-      await ctx.client.confirm(item.code_value, item.game_user_id);
+      await ctx.client.confirm(item.code_value, item.game_user_id, item.coupon_code_usage_id);
       results.push({ scenario: 'reconcile', resultCode: 0, elapsedMs: Date.now() - started });
       appLogger.info(
         `[reconcile] 재처리 성공 code=${item.code_value} user=${item.game_user_id} campaign=${item.coupon_campaign_id}`,

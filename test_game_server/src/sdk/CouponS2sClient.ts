@@ -36,6 +36,8 @@ export interface ConfirmResult {
 }
 
 export interface UnconfirmedItem {
+  /** confirm 재시도 시 그대로 넘긴다. */
+  coupon_code_usage_id: number;
   code_value: string;
   game_user_id: string;
   coupon_campaign_id: number;
@@ -112,11 +114,25 @@ export class CouponS2sClient {
     );
   }
 
-  /** `POST /v1/coupons/{code}/confirm` — 20_COUPON_USAGE_API.md 2.2 */
-  async confirm(codeValue: string, gameUserId: string): Promise<ConfirmResult> {
+  /**
+   * `POST /v1/coupons/{code}/confirm` — 20_COUPON_USAGE_API.md 2.2.
+   *
+   * `couponCodeUsageId`에는 reserve 응답(또는 `getUnconfirmed()` 항목)의 `coupon_code_usage_id`를
+   * 넘긴다 — 생략할 수 있지만 항상 넘기는 것을 권장한다. `use_limit_per_user`가 1보다 큰 캠페인은
+   * 같은 유저의 사용 이력이 여러 건이라, 생략하면 몇 번을 호출해도 그중 1건만 확인 처리된다.
+   * 코드/유저와 맞지 않는 ID면 `31006`이다.
+   */
+  async confirm(
+    codeValue: string,
+    gameUserId: string,
+    couponCodeUsageId?: number,
+  ): Promise<ConfirmResult> {
+    const body: Record<string, unknown> = { game_user_id: gameUserId };
+    if (couponCodeUsageId !== undefined) body.coupon_code_usage_id = couponCodeUsageId;
+
     return this.request<ConfirmResult>(
       `/v1/coupons/${encodeURIComponent(codeValue)}/confirm`,
-      { game_user_id: gameUserId },
+      body,
     );
   }
 

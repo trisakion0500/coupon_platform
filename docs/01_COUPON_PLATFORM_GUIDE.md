@@ -384,7 +384,7 @@ HTTP Status Code는 Result Code의 범위에 따라 아래처럼 매핑됩니다
 | --- | --- | --- |
 | 30001 | 400 | 필수 입력값 누락(`game_user_id` 등) |
 | 31005 | 404 | 쿠폰 코드 없음(오타/존재하지 않는 코드) |
-| 31006 | 404 | 소모 기록 없음(reserve 없이 confirm 시도) |
+| 31006 | 404 | 소모 기록 없음(reserve 없이 confirm 시도, 또는 사용 기록 ID가 코드/유저와 불일치) |
 | 33001 | 400 | 코드 이미 소모됨/중지됨 |
 | 33002 | 400 | 캠페인 사용 불가(비활성/기간 외/오픈 수량 소진) |
 | 33003 | 400 | 이 유저의 사용 한도 초과 |
@@ -474,7 +474,7 @@ sequenceDiagram
     Note over C: 코드 검증 + 소모 "즉시 최종 확정"<br/>(예약 같은 중간 상태 없음)
     C-->>G: 200 { result:0, data:{ reward_data, ... } }
     Note over G: reward_data로 유저에게 실제 보상 지급<br/>(인벤토리 적립 등은 게임서버 책임)
-    G->>C: POST /v1/coupons/{code}/confirm<br/>{ game_user_id }
+    G->>C: POST /v1/coupons/{code}/confirm<br/>{ game_user_id, coupon_code_usage_id }
     Note over C: 상태는 변경하지 않음<br/>"지급까지 끝냈다"는 통보만 기록(멱등)
     C-->>G: 200 { result:0 }
 
@@ -485,7 +485,7 @@ sequenceDiagram
     Note over C: confirm 안 온 소모 건 조회<br/>(지정 시 해당 유저 전체 / 생략 시 프로젝트 전체 페이지네이션)
     C-->>G: 200 { result:0, data:[...] }
     Note over G: 누락 건에 대해 지급 처리를 이어서 진행
-    G->>C: POST /v1/coupons/{code}/confirm<br/>{ game_user_id }
+    G->>C: POST /v1/coupons/{code}/confirm<br/>{ game_user_id, coupon_code_usage_id }
     C-->>G: 200 { result:0 }
     end
 ```
@@ -517,10 +517,12 @@ POST /v1/coupons/{code}/reserve
 
 ```http
 POST /v1/coupons/{code}/confirm
-{ "game_user_id": "player_1001" }
+{ "game_user_id": "player_1001", "coupon_code_usage_id": 9000 }
 ```
 
 reserve로 이미 소모는 끝났으므로, confirm은 코드/캠페인의 어떤 상태도 바꾸지 않습니다. "지급까지 완료했다"는 결과를 통보하는 용도일 뿐입니다. 여러 번 호출해도 무해합니다(멱등).
+
+`coupon_code_usage_id`에는 reserve 응답으로 받은 값을 **숫자 그대로** 넣습니다. 생략할 수도 있지만 항상 보내는 것을 권장합니다. **유저당 사용한도가 2 이상인 캠페인에서는 반드시 보내야 합니다** — 같은 유저의 사용 기록이 여러 건이라, 생략하면 confirm을 여러 번 보내도 그중 1건만 통보 처리되고 나머지는 미컨슘 조회에 계속 남습니다.
 
 ### 미컨슘 조회 — confirm이 안 온 건 재처리
 
@@ -529,7 +531,7 @@ POST /v1/coupons/unconfirmed
 { "game_user_id": "player_1001" }
 ```
 
-reserve는 성공했는데 confirm을 보내지 못한 채로 게임서버가 재시작되거나 크래시된 경우를 위한 조회 API입니다. `game_user_id`를 지정하면 그 유저의 미통보 건 전체를(페이지네이션 없이), 생략하면 프로젝트 전체를 오래된 순으로 페이지네이션 조회합니다. 게임서버가 기동 시 또는 주기적으로 이 API를 호출해, 남아있는 건에 대해 지급 처리를 이어서 진행하고 confirm을 다시 보내는 방식으로 사용합니다.
+reserve는 성공했는데 confirm을 보내지 못한 채로 게임서버가 재시작되거나 크래시된 경우를 위한 조회 API입니다. `game_user_id`를 지정하면 그 유저의 미통보 건 전체를(페이지네이션 없이), 생략하면 프로젝트 전체를 오래된 순으로 페이지네이션 조회합니다. 게임서버가 기동 시 또는 주기적으로 이 API를 호출해, 남아있는 건에 대해 지급 처리를 이어서 진행하고, 각 항목의 `coupon_code_usage_id`를 넣어 confirm을 다시 보내는 방식으로 사용합니다.
 
 ## 8.4 재시도와 멱등성 — 반드시 알아야 할 함정
 

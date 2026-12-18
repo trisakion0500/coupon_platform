@@ -38,6 +38,12 @@ export class ConfirmResultDto {
 
 /** POST /v1/coupons/unconfirmed 응답 항목. 20_COUPON_USAGE_API.md 3.1. */
 export class UnconfirmedItemDto {
+  @ApiProperty({
+    description: '사용 이력 ID(confirm 재시도 시 그대로 전달)',
+    example: 5001,
+  })
+  coupon_code_usage_id!: number;
+
   @ApiProperty({ description: '코드 값', example: '23A4-B7C9-DEF2' })
   code_value!: string;
 

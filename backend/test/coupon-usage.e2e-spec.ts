@@ -230,6 +230,114 @@ describe('Coupon Usage S2S E2E (20_COUPON_USAGE_API.md 2/3장)', () => {
       expect(failure(res).result).toBe(ResultCode.USER_USE_LIMIT_EXCEEDED);
     });
 
+    describe('confirm의 coupon_code_usage_id (use_limit_per_user=2)', () => {
+      /** codeB를 같은 유저로 두 번 reserve해 사용 이력 ID 2개를 반환한다. */
+      const reserveTwice = async (gameUserId: string): Promise<number[]> => {
+        const ids: number[] = [];
+        for (let i = 0; i < 2; i++) {
+          const res = await s2sPost(`/v1/coupons/${codeB}/reserve`, {
+            game_user_id: gameUserId,
+          }).expect(200);
+          ids.push(success<ReserveResultDto>(res).data.coupon_code_usage_id);
+        }
+        expect(ids[0]).not.toBe(ids[1]);
+        return ids;
+      };
+
+      const confirmB = async (body: Record<string, unknown>) => {
+        const res = await s2sPost(`/v1/coupons/${codeB}/confirm`, body).expect(
+          200,
+        );
+        return success<ConfirmResultDto>(res).data;
+      };
+
+      const unconfirmedIds = async (gameUserId: string): Promise<number[]> => {
+        const res = await s2sPost('/v1/coupons/unconfirmed', {
+          game_user_id: gameUserId,
+        }).expect(200);
+        return success<{ items: UnconfirmedItemDto[] }>(res)
+          .data.items.map((i) => i.coupon_code_usage_id)
+          .sort((a, b) => a - b);
+      };
+
+      it('ID를 지정해 두 번 confirm하면 두 사용 이력이 모두 확인 처리된다', async () => {
+        const user = 'e2e_player_B_id';
+        const [first, second] = await reserveTwice(user);
+        expect(await unconfirmedIds(user)).toEqual([first, second]);
+
+        // 두 번째 이력부터 확인해 "아무 행이나 1건"이 아니라 지정한 행이 처리됨을 검증한다.
+        const confirmed = await confirmB({
+          game_user_id: user,
+          coupon_code_usage_id: second,
+        });
+        expect(confirmed.coupon_code_usage_id).toBe(second);
+        expect(confirmed.confirmed_at).toBeTruthy();
+        expect(await unconfirmedIds(user)).toEqual([first]);
+
+        // 같은 ID 재시도는 멱등이고, 아직 확인 안 된 다른 이력을 건드리지 않는다.
+        expect(
+          await confirmB({ game_user_id: user, coupon_code_usage_id: second }),
+        ).toEqual(confirmed);
+        expect(await unconfirmedIds(user)).toEqual([first]);
+
+        const last = await confirmB({
+          game_user_id: user,
+          coupon_code_usage_id: first,
+        });
+        expect(last.coupon_code_usage_id).toBe(first);
+        expect(last.confirmed_at).toBeTruthy();
+        expect(await unconfirmedIds(user)).toEqual([]);
+      });
+
+      it('ID 없이 confirm하면 기존처럼 같은 1건만 반복 처리한다(하위호환)', async () => {
+        const user = 'e2e_player_B_legacy';
+        const ids = await reserveTwice(user);
+
+        const first = await confirmB({ game_user_id: user });
+        const second = await confirmB({ game_user_id: user });
+
+        expect(ids).toContain(first.coupon_code_usage_id);
+        expect(second).toEqual(first);
+        expect(await unconfirmedIds(user)).toEqual(
+          ids.filter((id) => id !== first.coupon_code_usage_id),
+        );
+      });
+
+      it('다른 유저·다른 코드·존재하지 않는 ID면 USAGE_NOT_FOUND(31006)이고 어떤 이력도 바뀌지 않는다', async () => {
+        const owner = 'e2e_player_B_owner';
+        const other = 'e2e_player_B_other';
+        const ownerIds = await reserveTwice(owner);
+        const otherIds = await reserveTwice(other);
+
+        const attempts: [string, string, number][] = [
+          [codeB, other, ownerIds[0]], // 다른 유저의 ID
+          [codeA, owner, ownerIds[0]], // 다른 코드의 ID
+          [codeB, owner, Number.MAX_SAFE_INTEGER], // 존재하지 않는 ID
+        ];
+        for (const [code, user, usageId] of attempts) {
+          const res = await s2sPost(`/v1/coupons/${code}/confirm`, {
+            game_user_id: user,
+            coupon_code_usage_id: usageId,
+          }).expect(404);
+          expect(failure(res).result).toBe(ResultCode.USAGE_NOT_FOUND);
+        }
+
+        expect(await unconfirmedIds(owner)).toEqual(ownerIds);
+        expect(await unconfirmedIds(other)).toEqual(otherIds);
+      });
+
+      it.each([0, -1, 1.5, '1', 1e30])(
+        'ID 형식이 잘못되면(%p) INVALID_FIELD_FORMAT(30002)',
+        async (usageId) => {
+          const res = await s2sPost(`/v1/coupons/${codeB}/confirm`, {
+            game_user_id: 'e2e_player_B_format',
+            coupon_code_usage_id: usageId,
+          }).expect(400);
+          expect(failure(res).result).toBe(ResultCode.INVALID_FIELD_FORMAT);
+        },
+      );
+    });
+
     it('캠페인이 활성화되지 않았으면 CAMPAIGN_NOT_USABLE(33002)', async () => {
       const res = await s2sPost(`/v1/coupons/${codeC}/reserve`, {
         game_user_id: 'e2e_player_C1',

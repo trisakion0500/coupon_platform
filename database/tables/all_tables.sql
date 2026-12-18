@@ -395,7 +395,7 @@ SET FOREIGN_KEY_CHECKS = 1;
 --  2. (게임서버가 자기 DB에서 실제 보상 지급 처리)
 --  3. confirm  : 지급 성공 확인 시점에 confirmed_at 만 기록(상태 전이 아님, 이미 1번에서 소모 확정 끝난 뒤의 결과 기록)
 --  4. confirm 이 안 오는 경우에도 쿠폰서버는 되돌리거나 배치를 돌리지 않는다.
---     대신 confirmed_at IS NULL 인 행을 조회하는 API(GET /coupons/unconfirmed, 특정유저/전체유저)를 제공하고,
+--     대신 confirmed_at IS NULL 인 행을 조회하는 API(POST /v1/coupons/unconfirmed, 특정유저/전체유저)를 제공하고,
 --     재시도 여부/시점 판단은 전적으로 게임서버 책임이다(쿠폰서버→게임서버 콜백/웹훅 없음).
 -- 사용한도 체크 (동시성 주의)
 --  coupon_campaign.use_limit_per_user 대비 COUNT(*) WHERE coupon_campaign_id=? AND game_user_id=?
@@ -406,7 +406,7 @@ SET FOREIGN_KEY_CHECKS = 1;
 -- project_id (비정규화)
 --  game_user_id 는 게임서버가 자체 부여하는 값이라 서로 다른 프로젝트끼리 우연히 겹칠 수 있다
 --  (예: 두 게임 모두 플레이어ID로 "12345" 사용). coupon_campaign_id 만으로는 미컨슘 조회 API
---  (GET /coupons/unconfirmed)에서 campaign_id 필터를 생략한 특정유저 조회 시 스코핑할 방법이
+--  (POST /v1/coupons/unconfirmed)에서 campaign_id 필터를 생략한 특정유저 조회 시 스코핑할 방법이
 --  없어, 다른 프로젝트의 game_user_id 데이터가 섞여 나오는 크로스테넌트 유출 위험이 있다.
 --  project_id 를 직접 두면 모든 조회를 "WHERE project_id=? AND ..."로 통일할 수 있고,
 --  설령 다른 프로젝트 소속 campaign_id 를 실수로/의도적으로 넘겨도 0건으로 자연스럽게 막힌다.

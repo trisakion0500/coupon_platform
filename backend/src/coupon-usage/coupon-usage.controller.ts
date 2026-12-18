@@ -74,6 +74,7 @@ export class CouponUsageController {
       code,
       dto.game_user_id,
       req.ip ?? null,
+      dto.coupon_code_usage_id,
     );
   }
 

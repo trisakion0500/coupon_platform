@@ -65,7 +65,7 @@ export async function runNormalFlow(ctx: ScenarioContext): Promise<ScenarioRunRe
 
   const confirmStarted = Date.now();
   try {
-    await ctx.client.confirm(code.code_value, gameUserId);
+    await ctx.client.confirm(code.code_value, gameUserId, reserved.coupon_code_usage_id);
     results.push({ scenario: 'normal', resultCode: 0, elapsedMs: Date.now() - confirmStarted });
     appLogger.info(`[normal] confirm 성공 usage_id=${reserved.coupon_code_usage_id}`);
   } catch (err) {

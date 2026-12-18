@@ -45,9 +45,19 @@ class CouponS2sClient {
     async reserve(codeValue, gameUserId) {
         return this.request(`/v1/coupons/${encodeURIComponent(codeValue)}/reserve`, { game_user_id: gameUserId });
     }
-    /** `POST /v1/coupons/{code}/confirm` — 20_COUPON_USAGE_API.md 2.2 */
-    async confirm(codeValue, gameUserId) {
-        return this.request(`/v1/coupons/${encodeURIComponent(codeValue)}/confirm`, { game_user_id: gameUserId });
+    /**
+     * `POST /v1/coupons/{code}/confirm` — 20_COUPON_USAGE_API.md 2.2.
+     *
+     * `couponCodeUsageId`에는 reserve 응답(또는 `getUnconfirmed()` 항목)의 `coupon_code_usage_id`를
+     * 넘긴다 — 생략할 수 있지만 항상 넘기는 것을 권장한다. `use_limit_per_user`가 1보다 큰 캠페인은
+     * 같은 유저의 사용 이력이 여러 건이라, 생략하면 몇 번을 호출해도 그중 1건만 확인 처리된다.
+     * 코드/유저와 맞지 않는 ID면 `31006`이다.
+     */
+    async confirm(codeValue, gameUserId, couponCodeUsageId) {
+        const body = { game_user_id: gameUserId };
+        if (couponCodeUsageId !== undefined)
+            body.coupon_code_usage_id = couponCodeUsageId;
+        return this.request(`/v1/coupons/${encodeURIComponent(codeValue)}/confirm`, body);
     }
     /**
      * `POST /v1/coupons/unconfirmed` — 20_COUPON_USAGE_API.md 3.1. 조회 전용이지만 GET이 아니라

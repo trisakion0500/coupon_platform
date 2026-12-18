@@ -124,7 +124,8 @@ flowchart TD
 ```mermaid
 flowchart TD
     A2["POST /coupons/{code}/confirm"] --> B2{"coupon_code_usage 존재?
-    code + game_user_id 매칭"}
+    code + game_user_id 매칭
+    (coupon_code_usage_id를 보냈으면 그 ID까지 일치)"}
     B2 -- N --> B3["404 소모 기록 없음(reserve 먼저 필요)"]
     B2 -- Y --> C2{"이미 confirmed_at 있음?"}
     C2 -- Y --> C3["200 OK (멱등 처리, 동일 응답 재반환)"]
@@ -188,6 +189,7 @@ POST /coupons/unconfirmed
 게임서버가 실제로 재처리(보상 재지급 + confirm 재시도)할 수 있어야 하므로, 지급에 필요한 정보를 함께 반환한다.
 
 ```text
+coupon_code_usage_id  사용 기록 ID(confirm 재시도 시 그대로 전달 — 같은 코드+유저의 기록이 여러 건일 때 대상을 특정)
 code_value            쿠폰 코드 문자열
 game_user_id          게임서버 유저 식별자
 coupon_campaign_id    캠페인 ID
