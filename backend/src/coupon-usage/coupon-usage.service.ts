@@ -10,6 +10,9 @@ import {
 import { ResultCode } from '../common/response/result-code.enum';
 import { UnconfirmedQueryDto } from './dto/unconfirmed-query.dto';
 
+/** s2s-failure.log에 남기는 값 하나의 최대 길이 — URL의 code는 DTO 길이 검증을 거치지 않는다. */
+const MAX_LOG_VALUE_LENGTH = 200;
+
 /** log_coupon_use.action (20_COUPON_USAGE_API.md 1.5). */
 enum UsageLogAction {
   RESERVE = 10,
@@ -459,9 +462,11 @@ export class CouponUsageService {
    * 한 줄 로그를 `logs/s2s-failure.log`에 남긴다(2026-07-27) — `log_coupon_use` DB 기록과는
    * 별개로, DB 조회 없이 파일만 tail해도 바로 볼 수 있게 하기 위함이다.
    *
-   * 포맷: `[company_code][project_code] [campaign_id]-요청파라미터전부-실패사유`
-   * `campaignId`는 코드 자체가 존재하지 않았던 실패(31005)나 `game_user_id` 누락(30001)처럼
-   * 캠페인을 특정할 수 없는 경우 `-`로 남는다.
+   * 메시지는 JSON 한 줄이다 — `code`(URL 디코딩된 값)와 `game_user_id`는 외부 입력이라 문자열로
+   * 이어 붙이면 줄바꿈으로 가짜 로그 줄을 만들 수 있다(로그 인젝션). JSON.stringify가
+   * 이스케이프하지 않는 제어문자(DEL/C1)와 유니코드 줄 구분자는 따로 `\uXXXX`로 바꾼다.
+   * `campaign_id`는 코드 자체가 존재하지 않았던 실패(31005)나 `game_user_id` 누락(30001)처럼
+   * 캠페인을 특정할 수 없는 경우 null로 남는다.
    */
   private logS2sFailure(
     companyCode: string,
@@ -470,13 +475,24 @@ export class CouponUsageService {
     params: Record<string, string>,
     resultCode: number,
   ): void {
-    const paramsStr = Object.entries(params)
-      .map(([key, value]) => `${key}=${value}`)
-      .join(',');
-    const reason = `${resultCode}(${ResultCode[resultCode] ?? 'UNKNOWN'})`;
-
-    getS2sFailureLogger().warn(
-      `[${companyCode}][${projectCode}] [${campaignId ?? '-'}]-${paramsStr}-${reason}`,
+    const line = JSON.stringify(
+      {
+        company_code: companyCode,
+        project_code: projectCode,
+        campaign_id: campaignId,
+        params,
+        result: resultCode,
+        reason: ResultCode[resultCode] ?? 'UNKNOWN',
+      },
+      (_key, value: unknown) =>
+        typeof value === 'string' && value.length > MAX_LOG_VALUE_LENGTH
+          ? `${value.slice(0, MAX_LOG_VALUE_LENGTH)}...(truncated)`
+          : value,
+    ).replace(
+      /[\u007f-\u009f\u2028\u2029]/g,
+      (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`,
     );
+
+    getS2sFailureLogger().warn(line);
   }
 }

@@ -222,9 +222,9 @@ describe('CouponUsageService', () => {
       ).rejects.toMatchObject({ resultCode: ResultCode.DATABASE_ERROR });
 
       expect(s2sFailureWarn).toHaveBeenCalledWith(
-        expect.stringContaining(
-          '[CO1][PJ1] [-]-code=23A4-B7C9-DEF2,game_user_id=player_1001-',
-        ),
+        '{"company_code":"CO1","project_code":"PJ1","campaign_id":null,' +
+          '"params":{"code":"23A4-B7C9-DEF2","game_user_id":"player_1001"},' +
+          '"result":50001,"reason":"DATABASE_ERROR"}',
       );
     });
   });
@@ -355,10 +355,64 @@ describe('CouponUsageService', () => {
       ).rejects.toMatchObject({ resultCode: ResultCode.DATABASE_ERROR });
 
       expect(s2sFailureWarn).toHaveBeenCalledWith(
-        expect.stringContaining(
-          '[CO1][PJ1] [-]-code=23A4-B7C9-DEF2,game_user_id=player_1001-',
-        ),
+        '{"company_code":"CO1","project_code":"PJ1","campaign_id":null,' +
+          '"params":{"code":"23A4-B7C9-DEF2","game_user_id":"player_1001"},' +
+          '"result":50001,"reason":"DATABASE_ERROR"}',
       );
+    });
+  });
+
+  describe('s2s-failure.log 로그 인젝션 방지', () => {
+    /** 코드 없음(31005)으로 실패시키고, 로거에 넘어간 메시지를 돌려준다. */
+    const failAndGetLine = async (
+      action: 'reserve' | 'confirm',
+      code: string,
+      gameUserId: string,
+    ): Promise<string> => {
+      spExecutor.callProcedure.mockResolvedValueOnce({
+        result: ResultCode.COUPON_CODE_NOT_FOUND,
+      });
+      await expect(
+        service[action](10, 'CO1', 'PJ1', code, gameUserId, null),
+      ).rejects.toMatchObject({ resultCode: ResultCode.COUPON_CODE_NOT_FOUND });
+      expect(s2sFailureWarn).toHaveBeenCalledTimes(1);
+      return (s2sFailureWarn.mock.calls as [string][])[0][0];
+    };
+
+    it.each(['reserve', 'confirm'] as const)(
+      '%s: 줄바꿈·제어문자가 들어와도 한 줄로 남고 원래 값을 복원할 수 있다',
+      async (action) => {
+        const code =
+          'A\r\n[2026-12-18T00:00:00.000] [WARN] s2s-failure - FORGED';
+        const gameUserId = 'u\0\t\x1b[2K\x7f\x85\x9b\u2028\u2029"}';
+
+        const line = await failAndGetLine(action, code, gameUserId);
+
+        expect(line).not.toMatch(/[\p{Cc}\u2028\u2029]/u);
+        expect(JSON.parse(line)).toEqual({
+          company_code: 'CO1',
+          project_code: 'PJ1',
+          campaign_id: null,
+          params: { code, game_user_id: gameUserId },
+          result: 31005,
+          reason: 'COUPON_CODE_NOT_FOUND',
+        });
+      },
+    );
+
+    it('200자를 넘는 값만 잘라 잘렸음을 표시한다', async () => {
+      const line = await failAndGetLine(
+        'reserve',
+        'A'.repeat(201),
+        'u'.repeat(200),
+      );
+
+      expect(JSON.parse(line)).toMatchObject({
+        params: {
+          code: `${'A'.repeat(200)}...(truncated)`,
+          game_user_id: 'u'.repeat(200),
+        },
+      });
     });
   });
 

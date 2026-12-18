@@ -90,8 +90,7 @@ export function getCodeGenerationStaleLogger(): log4js.Logger {
 /**
  * `s2s-failure` 카테고리(`logs/s2s-failure.log` 전용 파일)의 log4js 로거를 반환한다 —
  * `getCodeGenerationStaleLogger`와 동일한 이유/패턴. `CouponUsageService`가 reserve/confirm
- * 실패(result!==0)마다 `[company_code][project_code] [campaign_id]-요청파라미터-실패사유`
- * 형식으로 남길 때 쓴다(2026-07-27).
+ * 실패(result!==0)마다 JSON 한 줄로 남길 때 쓴다(2026-07-27).
  */
 export function getS2sFailureLogger(): log4js.Logger {
   return log4js.getLogger('s2s-failure');

@@ -38,13 +38,18 @@
 파일만 tail해도 실패만 바로 훑어볼 수 있게 하기 위함이다.
 
 ```
-[company_code][project_code] [campaign_id]-요청파라미터전부-실패사유
+[시각] [WARN] s2s-failure - {"company_code":"DEV","project_code":"PJ1","campaign_id":6,"params":{"code":"ABC","game_user_id":"player_1001"},"result":31006,"reason":"USAGE_NOT_FOUND"}
 ```
+
+**한 줄 = 한 레코드**를 보장하기 위해 메시지를 JSON 한 줄로 남긴다(2026-12-18). `code`(URL 경로에서
+디코딩된 값)와 `game_user_id`는 외부 입력이라, 문자열로 그대로 이어 붙이면 줄바꿈을 넣어 가짜 로그
+줄을 만들 수 있다(로그 인젝션). `JSON.stringify`가 이스케이프하지 않는 제어문자(DEL/C1)와 유니코드
+줄 구분자(U+2028/2029)도 `\uXXXX`로 바꾸며, 200자를 넘는 값은 잘라 `...(truncated)`를 붙인다.
 
 `company_code`/`project_code`는 `S2sAuthGuard`가 `SP_PROJECT_GET_BY_API_KEY`로 매 요청마다 이미
 조회해 `request.s2sProject`에 붙여두는 값을 그대로 재사용한다(별도 DB 조회 없음). `campaign_id`는
 코드 자체가 존재하지 않았던 실패(31005)나 `game_user_id` 누락(30001)처럼 캠페인을 특정할 수 없는
-경우 `-`로 남는다. `unconfirmed`(3.1)는 특정 캠페인 하나를 대상으로 하는 액션이 아니라 이 로그
+경우 `null`로 남는다. `unconfirmed`(3.1)는 특정 캠페인 하나를 대상으로 하는 액션이 아니라 이 로그
 대상이 아니다.
 
 ## 1.4 클러스터(다중 인스턴스) 구동 대비 — 로그 파일명 인스턴스 suffix
