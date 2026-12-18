@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import type { Pool } from 'mysql2/promise';
+import { escapeControlChars } from '../logging/log-text.util';
 import { BusinessException } from '../response/business.exception';
 import { ResultCode } from '../response/result-code.enum';
 
@@ -67,9 +68,10 @@ export async function callStoredProcedure<TData = unknown>(
   if (result === 50001) {
     const sqlState = String(firstRow.SQL_STATE);
     const errorNo = Number(firstRow.ERROR_NO);
+    // MySQL 메시지에는 입력값이 원문 그대로 섞일 수 있다(예: Duplicate entry '...' — 줄바꿈 포함).
     logger.error(
       `${spName} DB error — SQL_STATE=${sqlState} ` +
-        `ERROR_NO=${errorNo} MESSAGE=${String(firstRow.ERROR_MESSAGE)}`,
+        `ERROR_NO=${errorNo} MESSAGE=${escapeControlChars(String(firstRow.ERROR_MESSAGE))}`,
     );
     // sqlState/errorNo는 HTTP 응답 바디에는 실리지 않는다(BusinessException 생성자 참고) —
     // CampaignCodeService의 RANDOM 코드 생성 재시도 루프처럼 재시도 가능 여부를 직접 판단해야 하는

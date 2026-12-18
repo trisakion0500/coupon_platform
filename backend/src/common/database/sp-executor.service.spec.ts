@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ResultCode } from '../response/result-code.enum';
 import { SpExecutorService } from './sp-executor.service';
@@ -87,6 +88,36 @@ describe('SpExecutorService', () => {
     expect(
       (caught as { getResponse: () => unknown }).getResponse(),
     ).not.toHaveProperty('sqlDiagnostics');
+  });
+
+  it('keeps the DB error log on a single line even if the MySQL message carries a newline from user input', async () => {
+    const errorSpy = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    queryMock.mockResolvedValueOnce([
+      [
+        [
+          {
+            RESULT: 50001,
+            SQL_STATE: '23000',
+            ERROR_NO: 1062,
+            // MySQL 8.4가 실제로 내려주는 형식 — 입력값의 줄바꿈이 원문 그대로 들어간다.
+            ERROR_MESSAGE:
+              "Duplicate entry '1-A\r\n[ERROR] FORGED' for key 'uk'",
+          },
+        ],
+      ],
+    ]);
+
+    await expect(service.callProcedure('SP_TEST', [])).rejects.toMatchObject({
+      resultCode: ResultCode.DATABASE_ERROR,
+    });
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      'SP_TEST DB error — SQL_STATE=23000 ERROR_NO=1062 ' +
+        "MESSAGE=Duplicate entry '1-A\\u000d\\u000a[ERROR] FORGED' for key 'uk'",
+    );
+    errorSpy.mockRestore();
   });
 
   it('throws when the first result set has no RESULT column', async () => {
