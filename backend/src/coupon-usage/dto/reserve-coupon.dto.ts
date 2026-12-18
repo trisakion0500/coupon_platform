@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { NoControlChars } from '../../common/validators/no-control-chars.validator';
 
 /**
  * POST /v1/coupons/{code}/reserve 요청 바디. 20_COUPON_USAGE_API.md 2.1 Validation.
@@ -17,5 +18,6 @@ export class ReserveCouponDto {
   @IsOptional()
   @IsString()
   @MaxLength(100)
+  @NoControlChars()
   game_user_id?: string;
 }

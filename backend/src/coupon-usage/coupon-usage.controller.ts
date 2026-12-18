@@ -18,6 +18,7 @@ import { S2sAuthGuard } from '../common/s2s-auth/s2s-auth.guard';
 import { CouponUsageRateLimitGuard } from './coupon-usage.rate-limit.guard';
 import { CouponUsageService } from './coupon-usage.service';
 import { ConfirmCouponDto } from './dto/confirm-coupon.dto';
+import { CouponCodeParamDto } from './dto/coupon-code-param.dto';
 import {
   ConfirmResultDto,
   ReserveResultDto,
@@ -44,7 +45,7 @@ export class CouponUsageController {
   @HttpCode(200)
   @ApiEnvelopedResponse(ReserveResultDto)
   reserve(
-    @Param('code') code: string,
+    @Param() { code }: CouponCodeParamDto,
     @Body() dto: ReserveCouponDto,
     @Req() req: S2sRequest,
   ) {
@@ -63,7 +64,7 @@ export class CouponUsageController {
   @HttpCode(200)
   @ApiEnvelopedResponse(ConfirmResultDto)
   confirm(
-    @Param('code') code: string,
+    @Param() { code }: CouponCodeParamDto,
     @Body() dto: ConfirmCouponDto,
     @Req() req: S2sRequest,
   ) {

@@ -7,6 +7,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { NoControlChars } from '../../common/validators/no-control-chars.validator';
 
 /**
  * POST /v1/coupons/{code}/confirm 요청 바디. 20_COUPON_USAGE_API.md 2.2 Validation.
@@ -21,6 +22,7 @@ export class ConfirmCouponDto {
   @IsOptional()
   @IsString()
   @MaxLength(100)
+  @NoControlChars()
   game_user_id?: string;
 
   @ApiPropertyOptional({

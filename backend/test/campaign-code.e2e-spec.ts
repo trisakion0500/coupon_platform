@@ -132,6 +132,26 @@ describe('Campaign Code Issuance E2E (19_CAMPAIGN_API.md 3장)', () => {
       expect(failure(res).result).toBe(ResultCode.REQUIRED_FIELD_MISSING);
     });
 
+    it('공백이 든 code_value는 INVALID_FIELD_FORMAT(30002)이고, NFD 한글은 NFC로 저장된다', async () => {
+      const campaign = await createCampaign('E2E FIXED 코드형식', 2, 5);
+      const issue = (codeValue: string) =>
+        request(app.getHttpServer())
+          .post(`/campaigns/${campaign.coupon_campaign_id}/codes`)
+          .set('Authorization', `Bearer ${mgrAccessToken}`)
+          .send({ code_value: codeValue });
+
+      for (const code of ['A B', 'AB ', 'A\u3000B', 'A\u00a0B', 'A\tB']) {
+        const res = await issue(code).expect(400);
+        expect(failure(res).result).toBe(ResultCode.INVALID_FIELD_FORMAT);
+      }
+
+      // 거부된 요청은 캠페인 상태를 바꾸지 않아 이어서 정상 발급할 수 있다.
+      const res = await issue('겨울쿠폰'.normalize('NFD')).expect(200);
+      expect(
+        success<IssueCodesResultDto>(res).data.coupon_code?.code_value,
+      ).toBe('겨울쿠폰'.normalize('NFC'));
+    });
+
     it('같은 프로젝트 내 중복 code_value는 DUPLICATE_DATA(32001)', async () => {
       const campaign = await createCampaign('E2E FIXED 코드중복', 2, 5);
 

@@ -30,11 +30,13 @@ S2S API이므로 [09_AUTH_SECURITY.md](./09_AUTH_SECURITY.md) 2.7의 버전 정�
 ## 1.4 코드/사용자 식별
 
 - `{code}` 경로 파라미터 = `coupon_code.code_value`. 조회는 항상 `WHERE project_id=? AND code_value=?`로 스코핑되어 다른 프로젝트 소속 코드는 존재하지 않는 것과 동일하게 처리된다([08_COUPON_USAGE_SCENARIO.md](./08_COUPON_USAGE_SCENARIO.md) 1.2 참고)
+- `{code}`는 **모든 공백 문자를 제거하고 NFC로 정규화한 뒤** 1~50자·제어문자 금지를 검증하고 조회한다 — 발급된 코드에는 공백이 없으므로([19_CAMPAIGN_API.md](./19_CAMPAIGN_API.md) 3.1) 유저가 실수로 넣은 공백(`WELCOME2026 `, ` WELCOME 2026`)은 정상 처리된다. 응답의 `code_value`와 로그에도 정규화된 값이 남는다. 서명은 정규화 전의 실제 요청 경로로 계산한다
+- FIXED 코드는 한글 등이 가능하므로 `{code}`는 URL 인코딩해서 보내야 한다
 - `game_user_id`는 관리 콘솔 `user`와 무관한 게임서버 자체 유저 식별자다. FK 없이 원문 문자열 그대로 저장한다(길이 제약은 [10_API_COMMON.md](./10_API_COMMON.md) 7장 참고)
 
 ## 1.5 로그 기록
 
-본 장의 모든 API는 성공/실패 여부와 무관하게 매 호출마다 `log_coupon_use`에 `action`(10:RESERVE, 20:CONFIRM)과 `result_type` 스냅샷을 기록한다(3장 참고). 로그 기록 실패/지연은 메인 트랜잭션을 막지 않는다(CLAUDE.md 원칙). 호출한 게임서버의 IP(`caller_ip`, 2026-07-23 추가)도 함께 기록한다 — 인증 목적이 아니라(이미 HMAC 서명으로 인증됨) API Secret 이상징후 탐지·장애조사 보조용이며, [06_DATABASE_SCHEMA.md](./06_DATABASE_SCHEMA.md) 11장 참고.
+입력값 형식 오류(30002)로 거부된 요청을 제외하고, 본 장의 모든 API는 성공/실패 여부와 무관하게 매 호출마다 `log_coupon_use`에 `action`(10:RESERVE, 20:CONFIRM)과 `result_type` 스냅샷을 기록한다(3장 참고). 로그 기록 실패/지연은 메인 트랜잭션을 막지 않는다(CLAUDE.md 원칙). 호출한 게임서버의 IP(`caller_ip`, 2026-07-23 추가)도 함께 기록한다 — 인증 목적이 아니라(이미 HMAC 서명으로 인증됨) API Secret 이상징후 탐지·장애조사 보조용이며, [06_DATABASE_SCHEMA.md](./06_DATABASE_SCHEMA.md) 11장 참고.
 
 ---
 
@@ -62,7 +64,8 @@ S2S (1.2 참고)
 
 ### Validation
 
-- `game_user_id` 필수, 최대 100자
+- `{code}` 공백 제거·NFC 정규화 후 1~50자, 제어문자 금지(1.4)
+- `game_user_id` 필수, 최대 100자, 제어문자·줄바꿈 금지
 
 ### Processing (요약 — 상세 흐름/동시성 근거는 [08_COUPON_USAGE_SCENARIO.md](./08_COUPON_USAGE_SCENARIO.md) 2장 참고)
 
@@ -104,6 +107,7 @@ S2S (1.2 참고)
 | Result Code | HTTP | 설명 |
 |---|---|---|
 | 30001 | 400 | `game_user_id` 누락 |
+| 30002 | 400 | `{code}` 또는 `game_user_id` 형식 오류(길이 초과, 제어문자) |
 | 31005 | 404 | 쿠폰 코드 없음 |
 | 33001 | 400 | 코드 이미 소모됨/중지됨 |
 | 33002 | 400 | 캠페인 사용 불가 |
@@ -139,7 +143,8 @@ S2S (1.2 참고)
 
 ### Validation
 
-- `game_user_id` 필수, 최대 100자
+- `{code}` 공백 제거·NFC 정규화 후 1~50자, 제어문자 금지(1.4)
+- `game_user_id` 필수, 최대 100자, 제어문자·줄바꿈 금지
 - `coupon_code_usage_id` 선택, 1 이상의 정수(JSON 숫자). 문자열이면 30002
 
 ### Processing
@@ -178,7 +183,7 @@ S2S (1.2 참고)
 | Result Code | HTTP | 설명 |
 |---|---|---|
 | 30001 | 400 | `game_user_id` 누락 |
-| 30002 | 400 | `coupon_code_usage_id` 형식 오류 |
+| 30002 | 400 | `{code}`, `game_user_id`(길이 초과, 제어문자) 또는 `coupon_code_usage_id` 형식 오류 |
 | 31005 | 404 | 쿠폰 코드 없음 |
 | 31006 | 404 | 소모 기록 없음(reserve 안 된 코드에 confirm 시도, 또는 `coupon_code_usage_id`가 코드/유저와 불일치) |
 
@@ -227,6 +232,7 @@ S2S (1.2 참고)
 ### Validation
 
 - `game_user_id` 미지정 상태에서 `page`/`page_size` 누락 → 30001
+- `game_user_id`가 100자를 넘거나 제어문자·줄바꿈을 포함하면 → 30002
 
 ### Sorting
 
@@ -291,6 +297,7 @@ ORDER BY created_at ASC
 | Result Code | HTTP | 설명 |
 |---|---|---|
 | 30001 | 400 | 전체유저 조회 모드에서 `page`/`page_size` 누락 |
+| 30002 | 400 | `game_user_id` 등 입력값 형식 오류 |
 
 ---
 

@@ -1,5 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString, Length } from 'class-validator';
+import { IsOptional, IsString } from 'class-validator';
+import { IssuedCouponCode } from '../../common/validators/coupon-code.validator';
 
 /**
  * POST /campaigns/{coupon_campaign_id}/codes 요청 바디. 19_CAMPAIGN_API.md 3.1.
@@ -13,11 +14,12 @@ import { IsOptional, IsString, Length } from 'class-validator';
  */
 export class IssueCodesDto {
   @ApiPropertyOptional({
-    description: 'FIXED 캠페인의 코드 값(RANDOM은 바디 자체가 없어도 됨)',
+    description:
+      'FIXED 캠페인의 코드 값(1~50자, 공백 불가, NFC로 저장. RANDOM은 바디 자체가 없어도 됨)',
     example: 'SUMMER2026',
   })
   @IsOptional()
   @IsString()
-  @Length(1, 50)
+  @IssuedCouponCode()
   code_value?: string;
 }

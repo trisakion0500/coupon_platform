@@ -10,6 +10,7 @@ import {
 } from 'class-validator';
 import { PAGE_SIZE_OPTIONS } from '../../common/response/pagination';
 import type { PageSize } from '../../common/response/pagination';
+import { NoControlChars } from '../../common/validators/no-control-chars.validator';
 
 /**
  * POST /v1/coupons/unconfirmed 요청 바디. 20_COUPON_USAGE_API.md 3.1.
@@ -35,6 +36,7 @@ export class UnconfirmedQueryDto {
   @IsOptional()
   @IsString()
   @MaxLength(100)
+  @NoControlChars()
   game_user_id?: string;
 
   @ApiPropertyOptional({ description: '캠페인 ID 필터', example: 1 })

@@ -38,6 +38,8 @@ describe('Coupon Usage S2S E2E (20_COUPON_USAGE_API.md 2/3장)', () => {
   let codeB: string;
   /** FIXED, 캠페인 미활성화 — CAMPAIGN_NOT_USABLE(33002) 검증용. */
   let codeC: string;
+  /** FIXED, 한글 포함(NFD로 발급 요청) — 자유 문자열 허용과 공백·NFC 정규화 확인용. */
+  let codeKo: string;
 
   beforeAll(async () => {
     app = await createE2eApp();
@@ -63,6 +65,11 @@ describe('Coupon Usage S2S E2E (20_COUPON_USAGE_API.md 2/3장)', () => {
     codeA = await setupActivatedFixedCampaign(project.project_id, 'A', 1);
     codeB = await setupActivatedFixedCampaign(project.project_id, 'B', 2);
     codeC = await setupInactiveFixedCampaign(project.project_id, 'C');
+    codeKo = await setupActivatedFixedCampaign(
+      project.project_id,
+      '여름쿠폰'.normalize('NFD'),
+      1,
+    );
   });
 
   afterAll(async () => {
@@ -336,6 +343,87 @@ describe('Coupon Usage S2S E2E (20_COUPON_USAGE_API.md 2/3장)', () => {
           expect(failure(res).result).toBe(ResultCode.INVALID_FIELD_FORMAT);
         },
       );
+    });
+
+    it.each([
+      ['끝 공백', (code: string) => `${code} `],
+      ['앞·중간 공백', (code: string) => ` ${code.replace('_', '_ ')}`],
+      ['전각 공백·탭', (code: string) => `\u3000${code}\t`],
+    ])(
+      '%s이 섞인 코드도 reserve/confirm이 정상 처리된다',
+      async (name, add) => {
+        const path = `/v1/coupons/${encodeURIComponent(add(codeA))}`;
+        const body = { game_user_id: `e2e_space_${name}` };
+
+        const reserved = success<ReserveResultDto>(
+          await s2sPost(`${path}/reserve`, body).expect(200),
+        ).data;
+        expect(reserved.code_value).toBe(codeA);
+        const confirmed = success<ConfirmResultDto>(
+          await s2sPost(`${path}/confirm`, body).expect(200),
+        ).data;
+        expect(confirmed.coupon_code_usage_id).toBe(
+          reserved.coupon_code_usage_id,
+        );
+      },
+    );
+
+    it('NFD로 발급·사용한 한글 코드는 NFC로 저장되어 정상 처리된다', async () => {
+      const unconfirmed = success<{ items: UnconfirmedItemDto[] }>(
+        await s2sPost('/v1/coupons/unconfirmed', {
+          game_user_id: '유저 1',
+        }).expect(200),
+      );
+      expect(unconfirmed.data.items).toEqual([]);
+
+      const path = `/v1/coupons/${encodeURIComponent(codeKo.normalize('NFD'))}`;
+      const reserveRes = await s2sPost(`${path}/reserve`, {
+        game_user_id: '유저 1',
+      }).expect(200);
+      expect(success<ReserveResultDto>(reserveRes).data.code_value).toBe(
+        codeKo.normalize('NFC'),
+      );
+      await s2sPost(`${path}/confirm`, { game_user_id: '유저 1' }).expect(200);
+    });
+
+    it.each(['reserve', 'confirm'])(
+      '%s: code가 50자를 넘거나, 제어문자가 있거나, 공백뿐이면 INVALID_FIELD_FORMAT(30002)',
+      async (action) => {
+        for (const code of ['x'.repeat(51), 'A\x1bB', ' \u3000']) {
+          const res = await s2sPost(
+            `/v1/coupons/${encodeURIComponent(code)}/${action}`,
+            { game_user_id: 'e2e_player_code_format' },
+          ).expect(400);
+          expect(failure(res).result).toBe(ResultCode.INVALID_FIELD_FORMAT);
+        }
+        // 길이는 공백 제거 후에 검사한다 — 제거 후 51자는 거부, 50자는 통과(코드 없음).
+        for (const [length, status, result] of [
+          [51, 400, ResultCode.INVALID_FIELD_FORMAT],
+          [50, 404, ResultCode.COUPON_CODE_NOT_FOUND],
+        ]) {
+          const padded = encodeURIComponent(`     ${'x'.repeat(length)}     `);
+          const res = await s2sPost(`/v1/coupons/${padded}/${action}`, {
+            game_user_id: 'e2e_player_code_format',
+          }).expect(status);
+          expect(failure(res).result).toBe(result);
+        }
+        // 경계값 50자는 형식을 통과해 "코드 없음"까지 간다.
+        const res = await s2sPost(`/v1/coupons/${'x'.repeat(50)}/${action}`, {
+          game_user_id: 'e2e_player_code_format',
+        }).expect(404);
+        expect(failure(res).result).toBe(ResultCode.COUPON_CODE_NOT_FOUND);
+      },
+    );
+
+    it('game_user_id에 제어문자가 있으면 INVALID_FIELD_FORMAT(30002)', async () => {
+      for (const path of [
+        `/v1/coupons/${codeA}/reserve`,
+        `/v1/coupons/${codeA}/confirm`,
+        '/v1/coupons/unconfirmed',
+      ]) {
+        const res = await s2sPost(path, { game_user_id: 'u\n1' }).expect(400);
+        expect(failure(res).result).toBe(ResultCode.INVALID_FIELD_FORMAT);
+      }
     });
 
     it('캠페인이 활성화되지 않았으면 CAMPAIGN_NOT_USABLE(33002)', async () => {

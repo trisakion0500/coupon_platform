@@ -322,9 +322,9 @@ Anonymous (인증 불필요)
 | `project_name`  | 제한 없음                           | 최대 100자                    |
 | `description`(company/project 공통) | 제한 없음     | 최대 1000자                   |
 | `name`(campaign)| 제한 없음                           | 최대 100자                    |
-| `code_value`(FIXED) | 제한 없음(관리자 입력값 그대로 사용) | 1 ~ 50자                  |
+| `code_value`(FIXED) | **공백 불가**(전각 공백·NBSP 등 모든 공백 문자), 제어문자 금지, 그 외 제한 없음(한글 가능). NFC로 정규화해 저장 | 1 ~ 50자                  |
 | `reject_reason` | 제한 없음                           | 최대 500자                    |
-| `game_user_id`  | 제한 없음(게임서버 원문 문자열 그대로 저장) | 최대 100자                |
+| `game_user_id`  | 제어문자·줄바꿈 금지, 그 외 제한 없음(게임서버 원문 문자열 그대로 저장) | 최대 100자                |
 
 ---
 

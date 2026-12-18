@@ -498,7 +498,9 @@ Body 없음. 캠페인 생성 시 저장된 `requested_qty`/`use_hyphen`을 그�
 
 ### Validation (FIXED)
 
-- `code_value` 필수, 1~50자, 관리자가 입력한 값 그대로 사용(시스템이 대소문자/하이픈 등을 가공하지 않음)
+- `code_value` 필수, 1~50자(NFC 정규화 후 기준)
+- **공백 불가** — 스페이스, 탭, 줄바꿈, 전각 공백(U+3000), NBSP, 폭 없는 공백(U+200B) 등 공백 문자나 제어문자가 하나라도 있으면 30002. 사용(reserve/confirm) 시 공백을 모두 지우고 조회하므로, 공백이 든 코드는 발급해도 쓸 수 없다
+- 유니코드 NFC로 정규화해 저장한다(자모가 분리된 한글도 같은 코드로 취급). 그 외 대소문자/하이픈 등은 가공하지 않고 관리자가 입력한 값 그대로 사용
 - 동일 `project_id` 내 중복 불가(`UNIQUE(project_id, code_value)`) — 중복이면 32001, `generation_status`는 `1`(대기) 그대로 유지되어 재요청 가능
 
 ### Business Rules
