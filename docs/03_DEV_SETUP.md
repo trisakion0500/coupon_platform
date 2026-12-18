@@ -290,7 +290,7 @@ DB 리셋만 따로 하고 싶으면 `npm run test:e2e:reset`.
 | ------------------- | ------------------------------------------------------------------------------------- |
 | `global-setup.ts`   | Jest globalSetup — `npm run test:e2e` 실행당 딱 1회 `reset-db.ts`로 DB를 리셋한다      |
 | `reset-db.ts`       | TRUNCATE + `all_tables.sql`의 INSERT문 재실행(DDL을 유일한 소스로 재사용, 직접 베끼지 않음) + `fix-seed-phone.ts`와 동일하게 시드 계정 `phone_number` 재암호화 |
-| `env.ts`            | `.env`를 기본값으로, `.env.test`(있으면)로 DB 접속 정보만 오버라이드하는 병합 로더(`loadE2eEnv`/`applyE2eEnvOverrides`) — `reset-db.ts`와 `setup-env.ts`가 공유해서 쓴다 |
+| `env.ts`            | `.env`를 기본값으로, `.env.test`(있으면)로 DB 접속 정보와 Redis 키 접두어를 오버라이드하는 병합 로더(`loadE2eEnv`/`applyE2eEnvOverrides`) — `reset-db.ts`와 `setup-env.ts`가 공유해서 쓴다 |
 | `setup-env.ts`      | Jest setupFiles — 스펙이 `AppModule`을 import하기 전에 `env.ts`의 병합 값을 `process.env`에 적용한다(import 시점에 `.env`가 읽히므로 그 뒤에 적용하면 앱이 dev DB에 붙는다) |
 | `test-app.ts`       | `main.ts`의 부트스트랩(버전관리/파이프/필터/인터셉터/`rawBody:true`)을 그대로 재현 — `app.listen()` 없이 supertest가 내부 서버를 직접 구동해 개발 서버와 포트 충돌 없이 실행 |
 | `envelope.ts`       | `{result,data}` 응답 봉투를 실제 응답 DTO 타입으로 캐스트하는 `success<T>()`/`failure()` 헬퍼          |
@@ -305,7 +305,8 @@ VS Code 에디터의 `test/` 파일 타입체크에는 영향을 주지 않는�
 `backend/.env.test.example`을 `.env.test`로 복사해 `DB_NAME`/`LOG_DB_NAME`(필요하면
 `DB_HOST`/`DB_USER`/`DB_PASSWORD` 등도) 값을 채운다 — `test/utils/env.ts`가 `.env`를 기본값으로
 깔고 이 파일의 값으로 오버라이드하므로, `JWT_SECRET`/`ENCRYPTION_KEY` 등 DB 접속과 무관한 값은
-그대로 `.env`를 재사용한다.
+그대로 `.env`를 재사용한다. `REDIS_KEY_PREFIX`도 `cp_e2e:`로 분리한다 — 개발 서버와 같은 Redis를 쓰면
+유저·프로젝트 ID가 겹쳐 세션 캐시·nonce·유저 단위 rate limit 키가 섞일 수 있기 때문이다.
 
 이 파일이 가리키는 DB는 실제로 존재해야 하고, 스키마도 dev DB와 동일하게 적용돼 있어야 한다 —
 3장(메인/로그 DB 생성·테이블·Function·Procedure 생성)을 새 DB 이름으로 동일하게 반복하면 된다.

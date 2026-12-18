@@ -17,7 +17,7 @@ function parseEnvFile(path: string): Record<string, string> {
 
 /**
  * E2E 전용 환경변수 병합 — `.env`를 기본값으로 깔고 `.env.test`(있으면)가 그 위를 덮어쓴다.
- * `.env.test`는 DB 접속 정보(`DB_*`/`LOG_DB_*`)만 담아 E2E를 별도 DB로 돌리기 위한 용도이고,
+ * `.env.test`는 DB 접속 정보(`DB_*`/`LOG_DB_*`)와 `REDIS_KEY_PREFIX`만 담아 개발 환경과 분리하며,
  * JWT_SECRET/ENCRYPTION_KEY 등 나머지는 항상 `.env`를 그대로 재사용한다 — `.env.test`가 없으면
  * `.env`만 남아 개발 DB를 가리키게 되며, 이때 리셋은 `assertE2eDatabase`가 막는다.
  *
