@@ -114,4 +114,27 @@ describe('RequestResponseLoggingMiddleware', () => {
     expect(responseLog).toContain('"status":"ok"');
     expect(responseLog).not.toContain('overwritten');
   });
+
+  it('escapes control characters in URL/body and truncates a long URL', () => {
+    const req = {
+      method: 'POST',
+      originalUrl: `/v1/\x9b${'a'.repeat(3000)}`,
+      query: {},
+      body: { game_user_id: 'u\r\n\x7f\x85\u2028' },
+    } as unknown as Request;
+    const { response, emitFinish } = buildResponse();
+
+    middleware.use(req, response, jest.fn());
+    emitFinish();
+
+    for (const log of [loggedMessage(logSpy, 0), loggedMessage(logSpy, 1)]) {
+      expect(log).not.toMatch(/[\p{Cc}\u2028\u2029]/u);
+      expect(log).toContain('/v1/\\u009baaa');
+      expect(log).toContain('a...(truncated)');
+      expect(log.length).toBeLessThan(2300);
+    }
+    expect(loggedMessage(logSpy, 0)).toContain(
+      '"game_user_id":"u\\r\\n\\u007f\\u0085\\u2028"',
+    );
+  });
 });

@@ -1,6 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { LogSpExecutorService } from '../common/database/log-sp-executor.service';
 import { SpExecutorService } from '../common/database/sp-executor.service';
+import {
+  escapeControlChars,
+  truncateForLog,
+} from '../common/logging/log-text.util';
 import { getS2sFailureLogger } from '../common/logging/log4js-logger.service';
 import { BusinessException } from '../common/response/business.exception';
 import {
@@ -463,8 +467,7 @@ export class CouponUsageService {
    * 별개로, DB 조회 없이 파일만 tail해도 바로 볼 수 있게 하기 위함이다.
    *
    * 메시지는 JSON 한 줄이다 — `code`(URL 디코딩된 값)와 `game_user_id`는 외부 입력이라 문자열로
-   * 이어 붙이면 줄바꿈으로 가짜 로그 줄을 만들 수 있다(로그 인젝션). JSON.stringify가
-   * 이스케이프하지 않는 제어문자(DEL/C1)와 유니코드 줄 구분자는 따로 `\uXXXX`로 바꾼다.
+   * 이어 붙이면 줄바꿈으로 가짜 로그 줄을 만들 수 있다(로그 인젝션).
    * `campaign_id`는 코드 자체가 존재하지 않았던 실패(31005)나 `game_user_id` 누락(30001)처럼
    * 캠페인을 특정할 수 없는 경우 null로 남는다.
    */
@@ -485,14 +488,11 @@ export class CouponUsageService {
         reason: ResultCode[resultCode] ?? 'UNKNOWN',
       },
       (_key, value: unknown) =>
-        typeof value === 'string' && value.length > MAX_LOG_VALUE_LENGTH
-          ? `${value.slice(0, MAX_LOG_VALUE_LENGTH)}...(truncated)`
+        typeof value === 'string'
+          ? truncateForLog(value, MAX_LOG_VALUE_LENGTH)
           : value,
-    ).replace(
-      /[\u007f-\u009f\u2028\u2029]/g,
-      (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`,
     );
 
-    getS2sFailureLogger().warn(line);
+    getS2sFailureLogger().warn(escapeControlChars(line));
   }
 }

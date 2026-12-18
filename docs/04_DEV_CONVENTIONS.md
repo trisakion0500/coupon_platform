@@ -20,7 +20,8 @@
 
 - 요청 바디/응답 바디는 응답이 어느 경로(`ResponseInterceptor`의 성공 응답이든 `HttpExceptionFilter`의 오류 응답이든)로 만들어지든 결국 Express의 `res.json`/`res.send`를 거치므로, 이 두 메서드만 감싸면 전 경로를 빠짐없이 포착할 수 있다.
 - **민감정보는 `maskSensitiveData`(`backend/src/common/logging/sensitive-data-masker.util.ts`)로 재귀 마스킹한 뒤 남긴다** — `password`/`new_password`/`old_password`/`password_hash`/`phone_number`/`access_token`/`refresh_token`/`api_secret`/`api_secret_prev`/`Authorization`/`X-API-Signature` 키(대소문자 무시)는 중첩 깊이·배열 안 여부와 무관하게 값을 `***`로 치환한다. 새 도메인에 비밀값(새 토큰 종류, 새 비밀번호 필드 등)이 추가되면 이 목록에도 반드시 함께 추가할 것 — 로그가 사후에 새는 것보다 코드리뷰 시점에 놓치지 않는 게 안전하다.
-- 대량 목록 응답 등으로 로그 한 줄이 지나치게 길어지는 것을 막기 위해 바디 문자열은 5000자에서 잘라 `...(truncated)`를 붙인다.
+- 대량 목록 응답 등으로 로그 한 줄이 지나치게 길어지는 것을 막기 위해 바디 문자열은 5000자, URL은 2000자에서 잘라 `...(truncated)`를 붙인다.
+- **외부 입력이 섞인 문자열은 `log-text.util.ts`의 `escapeControlChars`를 거쳐 남긴다** — 줄바꿈 등 제어문자(C0/DEL/C1)와 유니코드 줄 구분자(U+2028/2029)를 `\uXXXX`로 바꿔 한 레코드가 한 줄로 남게 한다(로그 인젝션 방지). 길이 제한은 같은 파일의 `truncateForLog`를 쓴다.
 
 ## 1.2 API 실행 타임아웃
 
@@ -43,8 +44,8 @@
 
 **한 줄 = 한 레코드**를 보장하기 위해 메시지를 JSON 한 줄로 남긴다(2026-12-18). `code`(URL 경로에서
 디코딩된 값)와 `game_user_id`는 외부 입력이라, 문자열로 그대로 이어 붙이면 줄바꿈을 넣어 가짜 로그
-줄을 만들 수 있다(로그 인젝션). `JSON.stringify`가 이스케이프하지 않는 제어문자(DEL/C1)와 유니코드
-줄 구분자(U+2028/2029)도 `\uXXXX`로 바꾸며, 200자를 넘는 값은 잘라 `...(truncated)`를 붙인다.
+줄을 만들 수 있다(로그 인젝션, 1.1의 `escapeControlChars` 참고). 200자를 넘는 값은 잘라
+`...(truncated)`를 붙인다.
 
 `company_code`/`project_code`는 `S2sAuthGuard`가 `SP_PROJECT_GET_BY_API_KEY`로 매 요청마다 이미
 조회해 `request.s2sProject`에 붙여두는 값을 그대로 재사용한다(별도 DB 조회 없음). `campaign_id`는

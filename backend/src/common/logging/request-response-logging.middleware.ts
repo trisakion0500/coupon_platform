@@ -1,10 +1,14 @@
 import { Injectable, Logger, NestMiddleware } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { escapeControlChars, truncateForLog } from './log-text.util';
 import { maskSensitiveData } from './sensitive-data-masker.util';
 
 /** 로그 한 줄이 너무 길어지는 것을 막는 안전장치(대량 목록 응답 등). */
 const MAX_BODY_LOG_LENGTH = 5000;
+
+/** URL은 정상 요청이면 수백 자를 넘지 않는다. */
+const MAX_URL_LOG_LENGTH = 2000;
 
 /** Express Response.json/send는 제네릭 기본값이 `any`라, 여기서 별도 시그니처로 다시 잡아준다. */
 type BodyWriter = (body?: unknown) => Response;
@@ -12,9 +16,7 @@ type BodyWriter = (body?: unknown) => Response;
 function stringifyForLog(value: unknown): string {
   const serialized = JSON.stringify(maskSensitiveData(value));
   if (serialized === undefined) return '(none)';
-  return serialized.length > MAX_BODY_LOG_LENGTH
-    ? `${serialized.slice(0, MAX_BODY_LOG_LENGTH)}...(truncated)`
-    : serialized;
+  return escapeControlChars(truncateForLog(serialized, MAX_BODY_LOG_LENGTH));
 }
 
 /**
@@ -36,9 +38,12 @@ export class RequestResponseLoggingMiddleware implements NestMiddleware {
   use(req: Request, res: Response, next: NextFunction): void {
     const requestId = randomUUID().slice(0, 8);
     const startedAt = Date.now();
+    const url = escapeControlChars(
+      truncateForLog(req.originalUrl, MAX_URL_LOG_LENGTH),
+    );
 
     this.logger.log(
-      `REQ [${requestId}] ${req.method} ${req.originalUrl} query=${stringifyForLog(req.query)} body=${stringifyForLog(req.body)}`,
+      `REQ [${requestId}] ${req.method} ${url} query=${stringifyForLog(req.query)} body=${stringifyForLog(req.body)}`,
     );
 
     let responseBody: unknown;
@@ -66,7 +71,7 @@ export class RequestResponseLoggingMiddleware implements NestMiddleware {
     res.on('finish', () => {
       const durationMs = Date.now() - startedAt;
       this.logger.log(
-        `RES [${requestId}] ${req.method} ${req.originalUrl} status=${res.statusCode} duration=${durationMs}ms body=${stringifyForLog(responseBody)}`,
+        `RES [${requestId}] ${req.method} ${url} status=${res.statusCode} duration=${durationMs}ms body=${stringifyForLog(responseBody)}`,
       );
     });
 
