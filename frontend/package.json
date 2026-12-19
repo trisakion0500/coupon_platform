@@ -10,23 +10,23 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@ant-design/icons": "^6.3.4",
-    "antd": "^5.29.3",
-    "axios": "^1.22.0",
-    "i18next": "^26.7.2",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "react-i18next": "^17.1.13",
-    "react-router-dom": "^7.18.8",
-    "zustand": "^5.1.0"
+    "@ant-design/icons": "6.3.4",
+    "antd": "5.29.3",
+    "axios": "1.22.0",
+    "i18next": "26.7.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-i18next": "17.1.13",
+    "react-router-dom": "7.18.8",
+    "zustand": "5.1.0"
   },
   "devDependencies": {
-    "@types/node": "^24.19.5",
-    "@types/react": "^18.3.31",
-    "@types/react-dom": "^18.3.7",
-    "@vitejs/plugin-react": "^6.3.1",
-    "oxlint": "^1.98.0",
-    "typescript": "~6.0.2",
-    "vite": "^8.4.4"
+    "@types/node": "24.19.5",
+    "@types/react": "18.3.31",
+    "@types/react-dom": "18.3.7",
+    "@vitejs/plugin-react": "6.3.1",
+    "oxlint": "1.98.0",
+    "typescript": "6.0.3",
+    "vite": "8.4.4"
   }
 }
