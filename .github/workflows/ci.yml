@@ -39,6 +39,13 @@ jobs:
         working-directory: ${{ matrix.dir }}
         run: npm run build
 
+      # 테스트는 ts-jest가 타입 검사 없이(isolatedModules) 돌고 nest build는 src만 컴파일해,
+      # test/ 아래 타입 오류는 이 단계가 아니면 드러나지 않는다.
+      - name: 테스트 코드 타입 검사
+        if: matrix.dir == 'backend'
+        working-directory: backend
+        run: npx tsc --noEmit -p test/tsconfig.json
+
       - name: 단위 테스트
         if: matrix.dir == 'backend'
         working-directory: backend
