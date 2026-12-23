@@ -17,6 +17,7 @@ import { UserResponseDto } from '../src/user/dto/user-response.dto';
 import { UserRoleResponseDto } from '../src/user-role/dto/user-role-response.dto';
 import { failure, success } from './utils/envelope';
 import { createE2eApp } from './utils/test-app';
+import { waitForLogCount } from './utils/wait';
 
 /**
  * 15_LOG_AUDIT_API.md 4~6장(`GET /log-audits`/`GET /log-audits/{idx}`) E2E. `log_audit`은
@@ -140,6 +141,32 @@ describe('Log Audit E2E (15_LOG_AUDIT_API.md 4~6장)', () => {
       .set('Authorization', `Bearer ${saAccessToken}`)
       .send({ role_code: 30 })
       .expect(200);
+
+    // 감사 로그는 응답 뒤 비동기로 기록된다 — 아래 조회 테스트 전에 다 쌓일 때까지 기다린다.
+    const auditCount = (query: Record<string, string | number>) => async () =>
+      success<PaginatedResult<LogAuditListItemDto>>(
+        await request(app.getHttpServer())
+          .get('/log-audits')
+          .query(query)
+          .set('Authorization', `Bearer ${saAccessToken}`)
+          .expect(200),
+      ).data.total_count;
+    await waitForLogCount(
+      auditCount({ table_name: 'company', target_id: String(companyId) }),
+      2,
+    );
+    await waitForLogCount(
+      auditCount({ table_name: 'project', project_id: projectId }),
+      3,
+    );
+    await waitForLogCount(
+      auditCount({ table_name: 'user', target_id: String(targetUserId) }),
+      3,
+    );
+    await waitForLogCount(
+      auditCount({ table_name: 'user_role', project_id: projectId }),
+      2,
+    );
   });
 
   afterAll(async () => {

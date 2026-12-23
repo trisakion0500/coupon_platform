@@ -11,6 +11,7 @@ import { failure, success } from './utils/envelope';
 import type { S2sCredentials } from './utils/s2s';
 import { buildS2sHeaders } from './utils/s2s';
 import { createE2eApp } from './utils/test-app';
+import { waitForLogCount } from './utils/wait';
 
 /**
  * 19_CAMPAIGN_API.md 4.3(`GET /coupon-use-logs`) E2E — S2S reserve/confirm 시도(성공+실패)를
@@ -111,6 +112,19 @@ describe('Coupon Use Log E2E (19_CAMPAIGN_API.md 4.3)', () => {
     await s2sPost(`/v1/coupons/${codeValue}/confirm`, {
       game_user_id: 'e2e_log_player_never_reserved',
     }).expect(404);
+
+    // 사용 로그는 응답 뒤 비동기로 기록된다 — 아래 조회 테스트 전에 4건이 다 쌓일 때까지 기다린다.
+    await waitForLogCount(
+      async () =>
+        success<PaginatedResult<CouponUseLogItemDto>>(
+          await request(app.getHttpServer())
+            .get('/coupon-use-logs')
+            .query({ project_id: projectId })
+            .set('Authorization', `Bearer ${saAccessToken}`)
+            .expect(200),
+        ).data.total_count,
+      4,
+    );
   });
 
   afterAll(async () => {
