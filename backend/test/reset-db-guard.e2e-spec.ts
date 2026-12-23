@@ -46,16 +46,14 @@ function mockEnvFiles(
     const file = find(path);
     return file ? file.values !== undefined : existsSync(path);
   });
-  jest
-    .spyOn(fs, 'readFileSync')
-    .mockImplementation((path: string, options: 'utf8') => {
-      const file = find(path);
-      return file
-        ? Object.entries(file.values ?? {})
-            .map(([key, value]) => `${key}=${value}`)
-            .join('\n')
-        : readFileSync(path, options);
-    });
+  jest.spyOn(fs, 'readFileSync').mockImplementation((path, options) => {
+    const file = find(path);
+    return file
+      ? Object.entries(file.values ?? {})
+          .map(([key, value]) => `${key}=${value}`)
+          .join('\n')
+      : readFileSync(path, options);
+  });
 }
 
 /**
