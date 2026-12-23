@@ -1,0 +1,180 @@
+name: COUPON Platform CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  # 저장소에 .nvmrc/engines 고정값이 없어 로컬 개발 버전과 맞춘다.
+  NODE_VERSION: "22.15.0"
+
+jobs:
+  build:
+    name: 설치/빌드 (${{ matrix.dir }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # 루트 package.json은 husky(커밋 훅) 설치 전용이라 CI 대상에서 뺀다.
+        dir: [backend, frontend, test_game_server]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ${{ matrix.dir }}/package-lock.json
+
+      - name: 의존성 설치
+        working-directory: ${{ matrix.dir }}
+        run: npm ci
+
+      - name: 빌드(타입 검사 포함)
+        working-directory: ${{ matrix.dir }}
+        run: npm run build
+
+      - name: 단위 테스트
+        if: matrix.dir == 'backend'
+        working-directory: backend
+        run: npm test
+
+  e2e:
+    name: backend E2E (MySQL 8.4.9, Redis=${{ matrix.redis_enabled }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      # 같은 E2E를 Redis 미사용(기본값, nonce는 DB 경로) / 사용(로컬 개발 설정) 양쪽으로 돌린다.
+      matrix:
+        redis_enabled: ["false", "true"]
+    services:
+      mysql:
+        image: mysql:8.4.9
+        env:
+          MYSQL_ROOT_PASSWORD: your_ci_db_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h127.0.0.1 -pyour_ci_db_password"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
+      # services는 matrix 조건부 생성이 안 돼 false 레그에서도 띄워 둔다(사용하지 않음).
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: 의존성 설치
+        working-directory: backend
+        run: npm ci
+
+      - name: 빌드
+        working-directory: backend
+        run: npm run build
+
+      - name: 빈 DB 생성 및 스키마/Function/SP 적재 (메인 → 로그)
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          sql() { docker exec -i "$MYSQL_CONTAINER" mysql -uroot -pyour_ci_db_password "$@"; }
+          sql -e "
+            CREATE DATABASE coupon_platform_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+            CREATE DATABASE coupon_platform_log_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+          sql coupon_platform_e2e < database/tables/all_tables.sql
+          sql coupon_platform_e2e < database/functions/all_functions.sql
+          sql coupon_platform_e2e < database/procedures/all_procedures.sql
+          sql coupon_platform_log_e2e < database_log/tables/all_log_tables.sql
+          sql coupon_platform_log_e2e < database_log/procedures/all_procedures_log.sql
+
+      - name: CI 전용 .env / .env.test 작성 (전부 더미값, secret 미사용)
+        # E2E(test/utils/env.ts)와 서버(ConfigModule)는 backend/.env 파일을 읽는다. Dependabot PR은
+        # Actions secret을 못 읽으므로 실제 키를 쓰지 않는다. DB 이름은 E2E 초기화 가드 조건(_e2e)에 맞춘다.
+        working-directory: backend
+        run: |
+          cat > .env <<EOF
+          NODE_ENV=development
+          PORT=3001
+          DB_HOST=127.0.0.1
+          DB_PORT=3306
+          DB_USER=root
+          DB_PASSWORD=your_ci_db_password
+          DB_NAME=coupon_platform_e2e
+          LOG_DB_HOST=127.0.0.1
+          LOG_DB_PORT=3306
+          LOG_DB_USER=root
+          LOG_DB_PASSWORD=your_ci_db_password
+          LOG_DB_NAME=coupon_platform_log_e2e
+          JWT_SECRET=your_ci_jwt_secret_not_for_production
+          ENCRYPTION_KEY=0000000000000000000000000000000000000000000000000000000000000000
+          REDIS_ENABLED=${{ matrix.redis_enabled }}
+          REDIS_HOST=127.0.0.1
+          REDIS_PORT=6379
+          REDIS_KEY_PREFIX=cp_ci:
+          EOF
+          cat > .env.test <<EOF
+          DB_HOST=127.0.0.1
+          DB_NAME=coupon_platform_e2e
+          LOG_DB_HOST=127.0.0.1
+          LOG_DB_NAME=coupon_platform_log_e2e
+          REDIS_KEY_PREFIX=cp_e2e:
+          EOF
+
+      - name: 서버 기동 (백그라운드)
+        working-directory: backend
+        run: |
+          nohup node dist/main > "$RUNNER_TEMP/server.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/server.pid"
+
+      - name: 서버 응답 대기 (최대 60초)
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3001/health > /dev/null; then
+              echo "서버 준비 완료"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "서버가 60초 안에 응답하지 않았습니다."
+          exit 1
+
+      - name: E2E 테스트
+        working-directory: backend
+        run: |
+          set -o pipefail
+          npm run test:e2e 2>&1 | tee "$RUNNER_TEMP/e2e.log"
+
+      - name: 테스트 수 요약
+        if: always()
+        run: |
+          echo "### E2E (Redis=${{ matrix.redis_enabled }})" >> "$GITHUB_STEP_SUMMARY"
+          grep -E "^(Test Suites|Tests):" "$RUNNER_TEMP/e2e.log" >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: 실패 시 서버 로그 출력
+        if: failure()
+        run: |
+          echo "===== server.log ====="; cat "$RUNNER_TEMP/server.log" || true
+          for f in backend/logs/*.log; do echo "===== $f ====="; cat "$f"; done 2>/dev/null || true
+
+      - name: 서버 종료
+        if: always()
+        run: kill "$(cat "$RUNNER_TEMP/server.pid")" 2>/dev/null || true
