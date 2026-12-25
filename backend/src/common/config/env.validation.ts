@@ -31,7 +31,7 @@ export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid('development', 'production', 'test')
     .default('development'),
-  PORT: Joi.number().port().default(3000),
+  PORT: Joi.number().port().default(3001),
 
   DB_HOST: Joi.string().default('localhost'),
   DB_PORT: Joi.number().port().default(3306),
@@ -80,7 +80,7 @@ export const envValidationSchema = Joi.object({
 
   API_EXECUTION_TIMEOUT_MS: Joi.number().integer().min(1).default(30000),
 
-  LOGIN_RATE_LIMIT_WINDOW_MS: Joi.number().integer().min(1).default(900000),
+  LOGIN_RATE_LIMIT_WINDOW_MS: Joi.number().integer().min(1).default(300000),
   LOGIN_RATE_LIMIT_MAX: Joi.number().integer().min(1).default(10),
   SESSION_CLEANUP_CRON: Joi.string().default('0 4 * * *'),
 

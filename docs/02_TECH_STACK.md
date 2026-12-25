@@ -42,7 +42,7 @@
 
 | 변수      | 기본값        | 용도                                                                 |
 | --------- | ------------- | ---------------------------------------------------------------------- |
-| `NODE_ENV`| `development` | 실행 환경 구분(`development`/`production`/`test`). 환경별 분기(로깅 verbosity 등)의 기준값 |
+| `NODE_ENV`| `development` | 실행 환경 구분(`development`/`production`/`test`). 기동 시 이 세 값 중 하나인지만 검증하고, 현재 백엔드 코드에서 이 값으로 동작을 나누는 곳은 없다(로깅 상세도는 `LOG_DEBUG_ERRORS`, Swagger 노출은 `SWAGGER_ENABLED`로 따로 켠다) |
 | `PORT`    | `3001`        | NestJS HTTP 서버 리스닝 포트                                            |
 
 ### 메인 서비스 DB (`coupon_platform`)
@@ -73,7 +73,7 @@ DB 접속은 항상 TLS다 — mysql2 3.27부터 TLS 없는 접속에서는 `cac
 | `LOG_DB_CONNECTION_LIMIT` | `10` | 인스턴스(레플리카)당 mysql2 pool 크기(`DB_CONNECTION_LIMIT`과 동일 이유, 2026-07-23 하드코딩에서 이전) |
 | `LOG_DB_SSL_CA` | (조건부 필수) | `DB_SSL_CA`와 같은 규칙(`LOG_DB_HOST` 기준). 메인/로그 DB가 물리적으로 분리될 수 있어 CA도 따로 지정한다 |
 
-`log_audit`/`log_coupon_campaign`/`log_coupon_use` 3개 테이블 전용 — 메인 DB와 **물리적으로 분리**되어 있다(`04_DEV_CONVENTIONS.md` 1장). 접속 계정이 메인 DB와 같을 수도 다를 수도 있어 별도 변수로 관리한다. `LogSpExecutorService`(`backend/src/common/database/log-sp-executor.service.ts`)가 메인 DB와 완전히 분리된 별도 커넥션 풀로 사용 — 로그 적재 실패가 메인 트랜잭션에 영향을 주지 않는다는 원칙을 구조적으로 강제하기 위함이다.
+`log_audit`/`log_coupon_campaign`/`log_coupon_use`/`log_coupon_rate_limit` 4개 테이블 전용 — 메인 DB와 **물리적으로 분리**되어 있다(`04_DEV_CONVENTIONS.md` 1장). 접속 계정이 메인 DB와 같을 수도 다를 수도 있어 별도 변수로 관리한다. `LogSpExecutorService`(`backend/src/common/database/log-sp-executor.service.ts`)가 메인 DB와 완전히 분리된 별도 커넥션 풀로 사용 — 로그 적재 실패가 메인 트랜잭션에 영향을 주지 않는다는 원칙을 구조적으로 강제하기 위함이다.
 
 ### 사용자 인증 (JWT + Refresh Token)
 
