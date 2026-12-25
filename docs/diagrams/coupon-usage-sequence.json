@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/trisakion0500/coupon_platform.git",
       "provider": "github",
-      "revision": "814c36a91b0e299eabce0cbabf5cd09c5f9c3ba2"
+      "revision": "0bc3cb925f2b28c30d5aa9ea050ae34b0b8278da"
     },
     "subtitle": "쿠폰 사용 reserve/confirm — S2S 인증부터 지급 결과 기록까지"
   },
@@ -148,8 +148,8 @@
         },
         {
           "path": "backend/src/common/database/log-sp-executor.service.ts",
-          "line": 57,
-          "end_line": 65,
+          "line": 64,
+          "end_line": 72,
           "label": "실패 흡수"
         }
       ]

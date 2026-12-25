@@ -36,6 +36,7 @@ cp .env.example .env
 `.env`를 열어 아래 값을 채운다:
 
 - `DB_HOST`/`DB_PORT`/`DB_USER`/`DB_PASSWORD`/`DB_NAME`: `backend/.env`와 동일한 로컬 개발 DB 접속 정보
+- `DB_SSL_CA`: 접속은 항상 TLS. `DB_HOST`가 루프백이면 비워 둔다(루프백이 아니면 CA 경로 필수)
 - `ENCRYPTION_KEY`: `backend/.env`와 동일값(64자 hex)
 - `COUPON_SERVER_BASE_URL`: 예) `http://localhost:3001`
 

@@ -135,6 +135,8 @@ DB_USER=root
 DB_PASSWORD=
 DB_NAME=coupon_platform
 DB_CONNECTION_LIMIT=10
+# DB 접속은 항상 TLS. 루프백(localhost/127.0.0.1/::1)이면 생략 가능, 아니면 CA 경로 필수
+# DB_SSL_CA=/path/to/ca.pem
 
 LOG_DB_HOST=localhost
 LOG_DB_PORT=3306
@@ -142,6 +144,7 @@ LOG_DB_USER=root
 LOG_DB_PASSWORD=
 LOG_DB_NAME=coupon_platform_log
 LOG_DB_CONNECTION_LIMIT=10
+# LOG_DB_SSL_CA=/path/to/log_ca.pem
 
 JWT_SECRET=<random-string-at-least-32-chars>
 JWT_ACCESS_EXPIRES_IN=15m
@@ -205,6 +208,13 @@ npm run keygen
 
 출력된 64자리 hex 문자열을 그대로 `ENCRYPTION_KEY`에 붙여넣는다. 이 키가 없거나 바뀌면 기존에
 암호화된 값을 복호화할 수 없으므로, 팀원 간 공유 시 안전한 채널로 전달한다.
+
+**DB 접속은 항상 TLS다.** mysql2 3.27부터 TLS 없는 접속에서는 `caching_sha2_password` 전체 인증에 필요한
+서버 공개키 조회가 기본으로 막혀, MySQL을 재시작한 뒤 첫 접속이 `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`로
+실패할 수 있기 때문이다. MySQL 8.4는 설치 시 자체 서명 인증서를 만들어 기본으로 TLS를 받으므로 로컬에서는
+`DB_HOST`/`LOG_DB_HOST`를 루프백(`localhost`/`127.0.0.1`/`::1`)으로 두면 `DB_SSL_CA`/`LOG_DB_SSL_CA` 없이
+그대로 접속된다(암호화만 하고 인증서 검증은 하지 않음). 루프백이 아닌 DB에 붙을 때는 그 서버의 CA 인증서
+경로를 넣어야 하며, 없으면 서버가 기동하지 않는다. MySQL 쪽에서 TLS를 꺼 두었다면 접속이 실패하니 먼저 켠다.
 
 ### 4.2.1 시드 계정 phone_number 정합성
 
@@ -317,6 +327,10 @@ VS Code 에디터의 `test/` 파일 타입체크에는 영향을 주지 않는�
 coupon-use-log/log-audit) 175개 테스트로 `docs/09~18`에 문서화된 API 전체를 커버한다. 새 API를
 추가하면 해당 도메인 스펙 파일에 케이스를 이어 붙이고, 새 도메인이면 위 유틸을 재사용해
 `test/<domain>.e2e-spec.ts`를 신설한다.
+
+이 밖에 DB TLS 접속 확인 1개(`test/db-tls.e2e-spec.ts` — 인증 캐시가 빈 새 계정이 TLS 없이는 실패하고
+TLS로는 성공하는지)는 테스트용 MySQL 계정을 만들고 지우므로 CI(`CI=true`)의 일회용 MySQL에서만 돌고,
+로컬에서는 건너뛴다(skipped 1개로 표시).
 
 **작성 시 주의할 점 2가지**:
 

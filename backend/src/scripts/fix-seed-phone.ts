@@ -3,6 +3,7 @@ import { join } from 'path';
 import { ConfigService } from '@nestjs/config';
 import mysql from 'mysql2/promise';
 import { CryptoService } from '../common/crypto/crypto.service';
+import { resolveDbSsl } from '../common/database/db-ssl.util';
 
 /** 시드 계정별 평문 휴대폰번호 — 회사 로고나 실제 인물과 무관한 개발용 더미값. */
 const SEED_PHONE_NUMBERS: Record<string, string> = {
@@ -45,6 +46,7 @@ async function main(): Promise<void> {
     user: env.DB_USER,
     password: env.DB_PASSWORD,
     database: env.DB_NAME,
+    ssl: resolveDbSsl(env.DB_HOST, env.DB_SSL_CA),
   });
 
   try {

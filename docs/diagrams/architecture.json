@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/trisakion0500/coupon_platform.git",
       "provider": "github",
-      "revision": "814c36a91b0e299eabce0cbabf5cd09c5f9c3ba2"
+      "revision": "0bc3cb925f2b28c30d5aa9ea050ae34b0b8278da"
     },
     "subtitle": "시스템 구성 — 관리 콘솔(JWT)과 게임서버(S2S HMAC) 두 입구, 메인·로그 DB 물리 분리"
   },
@@ -176,8 +176,8 @@
       "sources": [
         {
           "path": "backend/src/common/database/sp-executor.service.ts",
-          "line": 22,
-          "end_line": 36,
+          "line": 23,
+          "end_line": 43,
           "label": "메인 커넥션 풀"
         },
         {
@@ -204,8 +204,8 @@
       "sources": [
         {
           "path": "backend/src/common/database/log-sp-executor.service.ts",
-          "line": 19,
-          "end_line": 59,
+          "line": 20,
+          "end_line": 66,
           "label": "별도 풀·실패 흡수"
         },
         {
@@ -243,8 +243,8 @@
         },
         {
           "path": "backend/src/common/database/sp-executor.service.ts",
-          "line": 57,
-          "end_line": 80,
+          "line": 63,
+          "end_line": 86,
           "label": "GET_LOCK 단독 실행"
         },
         {
@@ -322,6 +322,7 @@
       "title": "데이터 접근과 로그 분리",
       "items": [
         "모든 DB 접근은 Stored Procedure만 호출(mysql2, ORM·직접 SQL 없음)",
+        "DB 접속은 항상 TLS, 루프백이 아닌 DB는 CA로 서버 인증서 검증",
         "로그 DB는 물리적으로 분리된 별도 풀, 적재 실패를 삼켜 메인 트랜잭션에 영향 없음"
       ]
     },

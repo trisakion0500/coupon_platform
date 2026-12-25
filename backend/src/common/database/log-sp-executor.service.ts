@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import mysql, { Pool } from 'mysql2/promise';
+import { resolveDbSsl } from './db-ssl.util';
 import { callStoredProcedure, SpCallResult } from './sp-result.util';
 
 /**
@@ -28,6 +29,12 @@ export class LogSpExecutorService implements OnModuleDestroy {
       // (SpExecutorService와 동일 이유).
       connectionLimit: configService.get<number>('LOG_DB_CONNECTION_LIMIT'),
       dateStrings: true,
+      // 항상 TLS — 메인 DB와 같은 규칙, CA는 별도(LOG_DB_SSL_CA)
+      ssl: resolveDbSsl(
+        configService.get<string>('LOG_DB_HOST'),
+        configService.get<string>('LOG_DB_SSL_CA'),
+        'LOG_DB_SSL_CA',
+      ),
     });
   }
 

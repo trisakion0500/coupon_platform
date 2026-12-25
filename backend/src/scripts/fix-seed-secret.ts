@@ -3,6 +3,7 @@ import { join } from 'path';
 import { ConfigService } from '@nestjs/config';
 import mysql from 'mysql2/promise';
 import { CryptoService } from '../common/crypto/crypto.service';
+import { resolveDbSsl } from '../common/database/db-ssl.util';
 
 /** 시드 프로젝트별 평문 API Secret — 실제 서비스에 쓰이지 않는 개발용 더미값. */
 const SEED_API_SECRETS: Record<string, string> = {
@@ -47,6 +48,7 @@ async function main(): Promise<void> {
     user: env.DB_USER,
     password: env.DB_PASSWORD,
     database: env.DB_NAME,
+    ssl: resolveDbSsl(env.DB_HOST, env.DB_SSL_CA),
   });
 
   try {

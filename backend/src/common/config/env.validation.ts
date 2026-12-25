@@ -1,4 +1,24 @@
 import * as Joi from 'joi';
+import { LOOPBACK_DB_HOSTS } from '../database/db-ssl.util';
+
+/**
+ * DB TLS CA 경로 검증 — DB 접속은 항상 TLS다(mysql2 3.27의 caching_sha2_password 공개키 조회 차단
+ * 대응, `db-ssl.util.ts`). CA가 없으면 검증 없는 TLS(암호화만)가 되므로 루프백 호스트만 비울 수 있고,
+ * 그 밖의 호스트에서 비우면 기동을 막는다.
+ *
+ * @param hostKey - 같은 DB의 호스트 환경 변수 이름
+ */
+const dbSslCa = (hostKey: string) =>
+  Joi.when(hostKey, {
+    is: Joi.valid(...LOOPBACK_DB_HOSTS),
+    then: Joi.string().allow('').optional(),
+    otherwise: Joi.string()
+      .required()
+      .messages({
+        'any.required': `{{#label}} is required when ${hostKey} is not a loopback host (${LOOPBACK_DB_HOSTS.join('/')})`,
+        'string.empty': `{{#label}} is required when ${hostKey} is not a loopback host (${LOOPBACK_DB_HOSTS.join('/')})`,
+      }),
+  });
 
 /**
  * 02_TECH_STACK.md 환경변수 관리 항목 전체를 기동 시점에 검증한다.
@@ -22,6 +42,7 @@ export const envValidationSchema = Joi.object({
   // 총 DB 커넥션 = 레플리카 수 × (DB_CONNECTION_LIMIT + LOG_DB_CONNECTION_LIMIT)이므로,
   // 레플리카를 늘릴 때 MySQL max_connections 한도에 맞춰 이 값을 낮춰 조정할 수 있어야 한다.
   DB_CONNECTION_LIMIT: Joi.number().integer().min(1).default(10),
+  DB_SSL_CA: dbSslCa('DB_HOST'),
 
   // 로그 전용 DB(coupon_platform_log) — 메인 DB와 물리적으로 분리(04_DEV_CONVENTIONS.md 1장).
   // 접속 계정이 메인 DB와 같을 수도 다를 수도 있어 별도 변수로 관리한다.
@@ -31,6 +52,7 @@ export const envValidationSchema = Joi.object({
   LOG_DB_PASSWORD: Joi.string().allow('').required(),
   LOG_DB_NAME: Joi.string().required(),
   LOG_DB_CONNECTION_LIMIT: Joi.number().integer().min(1).default(10),
+  LOG_DB_SSL_CA: dbSslCa('LOG_DB_HOST'),
 
   JWT_SECRET: Joi.string().min(32).required(),
   JWT_ACCESS_EXPIRES_IN: Joi.string().default('15m'),

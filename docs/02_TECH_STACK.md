@@ -55,8 +55,11 @@
 | `DB_PASSWORD` | (필수, 빈 문자열 허용) | 메인 DB 접속 비밀번호 |
 | `DB_NAME`     | (필수)      | 메인 DB 스키마명 |
 | `DB_CONNECTION_LIMIT` | `10` | 인스턴스(레플리카)당 mysql2 pool 크기. 총 DB 커넥션 = 레플리카 수 × (이 값 + `LOG_DB_CONNECTION_LIMIT`)이므로, 스케일아웃 시 레플리카 수에 맞춰 MySQL `max_connections` 한도를 넘지 않도록 조정(2026-07-23 하드코딩에서 이전) |
+| `DB_SSL_CA` | (조건부 필수) | TLS CA 인증서 파일 경로. 주면 서버 인증서 체인을 검증한다(호스트명은 보지 않음). `DB_HOST`가 루프백(`localhost`/`127.0.0.1`/`::1`)이면 생략 가능 — 그때는 암호화만 하고 검증은 하지 않는다. 루프백이 아닌데 생략하면 기동이 막힌다 |
 
-위 6개는 `SpExecutorService`(`backend/src/common/database/sp-executor.service.ts`)가 mysql2 커넥션 풀을 생성할 때 사용한다. company/project/user/coupon_* 등 메인 도메인 테이블 전부가 이 DB에 있다.
+위 7개는 `SpExecutorService`(`backend/src/common/database/sp-executor.service.ts`)가 mysql2 커넥션 풀을 생성할 때 사용한다. company/project/user/coupon_* 등 메인 도메인 테이블 전부가 이 DB에 있다.
+
+DB 접속은 항상 TLS다 — mysql2 3.27부터 TLS 없는 접속에서는 `caching_sha2_password` 전체 인증(MySQL 재시작 뒤 첫 접속 등)에 필요한 서버 공개키 조회가 기본으로 막혀(`PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`) 접속이 실패할 수 있기 때문이다(`allowPublicKeyRetrieval`로 우회하지 않음, `backend/src/common/database/db-ssl.util.ts`). 같은 규칙을 `npm run fix-seed-phone`/`fix-seed-secret`, E2E DB 리셋(`test/utils/reset-db.ts`), `test_game_server`(`DB_SSL_CA`)도 따른다.
 
 ### 로그 전용 DB (`coupon_platform_log`)
 
@@ -68,6 +71,7 @@
 | `LOG_DB_PASSWORD` | (필수, 빈 문자열 허용) | 로그 DB 접속 비밀번호 |
 | `LOG_DB_NAME`     | (필수)      | 로그 DB 스키마명 |
 | `LOG_DB_CONNECTION_LIMIT` | `10` | 인스턴스(레플리카)당 mysql2 pool 크기(`DB_CONNECTION_LIMIT`과 동일 이유, 2026-07-23 하드코딩에서 이전) |
+| `LOG_DB_SSL_CA` | (조건부 필수) | `DB_SSL_CA`와 같은 규칙(`LOG_DB_HOST` 기준). 메인/로그 DB가 물리적으로 분리될 수 있어 CA도 따로 지정한다 |
 
 `log_audit`/`log_coupon_campaign`/`log_coupon_use` 3개 테이블 전용 — 메인 DB와 **물리적으로 분리**되어 있다(`04_DEV_CONVENTIONS.md` 1장). 접속 계정이 메인 DB와 같을 수도 다를 수도 있어 별도 변수로 관리한다. `LogSpExecutorService`(`backend/src/common/database/log-sp-executor.service.ts`)가 메인 DB와 완전히 분리된 별도 커넥션 풀로 사용 — 로그 적재 실패가 메인 트랜잭션에 영향을 주지 않는다는 원칙을 구조적으로 강제하기 위함이다.
 

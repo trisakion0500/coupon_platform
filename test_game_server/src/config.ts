@@ -21,6 +21,21 @@ function optionalNumber(name: string, defaultValue: number): number {
   return value;
 }
 
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '::1'];
+
+/**
+ * DB TLS CA 경로를 읽는다. mysql2 3.27부터 비TLS 접속에서 caching_sha2_password 전체 인증(MySQL
+ * 재시작 뒤 첫 접속 등)에 필요한 서버 공개키 조회가 기본으로 막혀, db/pool.ts는 항상 TLS로 접속한다.
+ * 루프백이 아닌 호스트에서 CA를 빠뜨리면 검증 없는 TLS로 조용히 떠 중간자 공격을 막지 못하므로 즉시 종료한다.
+ */
+function sslCa(name: string, host: string): string {
+  const ca = process.env[name] ?? '';
+  if (!ca && !LOOPBACK_HOSTS.includes(host)) {
+    throw new Error(`[config] ${name} 누락: 루프백이 아닌 DB 호스트(${host})는 TLS CA가 필요합니다`);
+  }
+  return ca;
+}
+
 export interface ScenarioWeights {
   normal: number;
   idempotent: number;
@@ -31,7 +46,7 @@ export interface ScenarioWeights {
 }
 
 export interface Config {
-  db: { host: string; port: number; user: string; password: string; database: string };
+  db: { host: string; port: number; user: string; password: string; database: string; sslCa: string };
   encryptionKey: string;
   couponServerBaseUrl: string;
   tickIntervalMs: number;
@@ -60,13 +75,17 @@ if (weightSum !== 100) {
   );
 }
 
+const dbHost = required('DB_HOST');
+
 export const config: Config = {
   db: {
-    host: required('DB_HOST'),
+    host: dbHost,
     port: optionalNumber('DB_PORT', 3306),
     user: required('DB_USER'),
     password: required('DB_PASSWORD'),
     database: required('DB_NAME'),
+    // TLS CA 인증서 파일 경로 — 주면 서버 인증서 체인을 검증한다. 루프백 호스트만 비울 수 있다(암호화만)
+    sslCa: sslCa('DB_SSL_CA', dbHost),
   },
   encryptionKey: required('ENCRYPTION_KEY'),
   couponServerBaseUrl: required('COUPON_SERVER_BASE_URL'),
