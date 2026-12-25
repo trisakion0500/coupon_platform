@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/trisakion0500/coupon_platform.git",
       "provider": "github",
-      "revision": "493ccd81f82f897d34cd4c0a0b7521ad7efd8bbc"
+      "revision": "814c36a91b0e299eabce0cbabf5cd09c5f9c3ba2"
     },
     "subtitle": "쿠폰 사용 reserve/confirm — S2S 인증부터 지급 결과 기록까지"
   },
@@ -22,8 +22,8 @@
       "sources": [
         {
           "path": "test_game_server/src/sdk/CouponS2sClient.ts",
-          "line": 150,
-          "end_line": 160,
+          "line": 163,
+          "end_line": 180,
           "label": "HMAC 서명 요청"
         }
       ]
@@ -62,8 +62,8 @@
         },
         {
           "path": "backend/src/coupon-usage/coupon-usage.controller.ts",
-          "line": 42,
-          "end_line": 62,
+          "line": 43,
+          "end_line": 63,
           "label": "가드 순서 지정"
         }
       ]
@@ -76,14 +76,14 @@
       "sources": [
         {
           "path": "backend/src/coupon-usage/coupon-usage.service.ts",
-          "line": 118,
-          "end_line": 215,
+          "line": 127,
+          "end_line": 224,
           "label": "reserve"
         },
         {
           "path": "backend/src/coupon-usage/coupon-usage.service.ts",
-          "line": 225,
-          "end_line": 313,
+          "line": 237,
+          "end_line": 334,
           "label": "confirm"
         }
       ]
@@ -122,9 +122,9 @@
         },
         {
           "path": "database/procedures/SP_COUPON_CONFIRM.sql",
-          "line": 9,
-          "end_line": 25,
-          "label": "confirm 멱등 갱신"
+          "line": 10,
+          "end_line": 69,
+          "label": "confirm usage_id 조회·멱등 갱신"
         },
         {
           "path": "backend/src/common/s2s-auth/s2s-auth.guard.ts",
@@ -142,8 +142,8 @@
       "sources": [
         {
           "path": "backend/src/coupon-usage/coupon-usage.service.ts",
-          "line": 422,
-          "end_line": 435,
+          "line": 444,
+          "end_line": 462,
           "label": "사용 시도 기록"
         },
         {
@@ -283,7 +283,7 @@
       "from": "svc",
       "to": "game",
       "y": 835,
-      "label": "200 reward_data",
+      "label": "200 usage_id · reward_data",
       "variant": "return"
     },
     {
@@ -307,7 +307,7 @@
       "from": "rl",
       "to": "svc",
       "y": 970,
-      "label": "confirm(code, game_user_id)"
+      "label": "confirm(code, user, usage_id?)"
     },
     {
       "id": "sp-confirm",
@@ -316,7 +316,7 @@
       "y": 1000,
       "label": "CALL SP_COUPON_CONFIRM",
       "variant": "emphasis",
-      "note": "confirmed_at IS NULL 조건부 UPDATE, 이미 확정이면 재반환"
+      "note": "usage_id 있으면 그 기록만, 없으면 코드+유저로 1건 · confirmed_at IS NULL 조건부 UPDATE"
     },
     {
       "id": "confirm-row",
@@ -396,6 +396,7 @@
       "title": "confirm: 락 없는 기록",
       "items": [
         "코드·캠페인 상태를 바꾸지 않아 별도 락이 필요 없음",
+        "유저당 사용 한도 2 이상이면 usage_id 필수(생략 시 1건만 확인), 한도 1이면 생략 가능",
         "중복·동시 호출은 조건부 UPDATE로 무해하며 모두 같은 성공 응답"
       ]
     },
