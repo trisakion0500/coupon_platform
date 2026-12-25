@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/trisakion0500/coupon_platform.git",
       "provider": "github",
-      "revision": "493ccd81f82f897d34cd4c0a0b7521ad7efd8bbc"
+      "revision": "814c36a91b0e299eabce0cbabf5cd09c5f9c3ba2"
     },
     "subtitle": "시스템 구성 — 관리 콘솔(JWT)과 게임서버(S2S HMAC) 두 입구, 메인·로그 DB 물리 분리"
   },
@@ -120,8 +120,8 @@
         },
         {
           "path": "test_game_server/src/sdk/CouponS2sClient.ts",
-          "line": 150,
-          "end_line": 160,
+          "line": 163,
+          "end_line": 180,
           "label": "HMAC 서명 요청"
         }
       ]
@@ -148,8 +148,8 @@
         },
         {
           "path": "backend/src/coupon-usage/coupon-usage.controller.ts",
-          "line": 38,
-          "end_line": 45,
+          "line": 39,
+          "end_line": 46,
           "label": "S2S /v1 라우트"
         },
         {
@@ -210,8 +210,8 @@
         },
         {
           "path": "backend/src/coupon-usage/coupon-usage.service.ts",
-          "line": 431,
-          "end_line": 435,
+          "line": 453,
+          "end_line": 457,
           "label": "쿠폰 사용 로그"
         },
         {
