@@ -121,7 +121,7 @@ POST /campaigns/{id}/codes/retry
 
 ## 2.4 진행중(`generation_status=2`) 정체 시 수동 복구
 
-RANDOM 대량생성은 서버(NestJS) 프로세스 안의 인메모리 백그라운드 작업(fire-and-forget)으로 돈다 — DB에 별도 job 큐를 두지 않는다(1장 참고). 그래서 이 작업이 도는 도중 서버 프로세스가 재시작되거나 크래시되면, 그 작업은 완전히 유실되지만 `coupon_campaign.generation_status`는 그 순간의 값(`2`, 진행중)에 그대로 멈춰 남는다. `POST /campaigns/{id}/codes`는 `generation_status=1`일 때만, `POST /campaigns/{id}/codes/retry`는 `generation_status=4`일 때만 허용하므로, 이 상태에 빠진 캠페인은 정상 API로는 손댈 수 없다.
+RANDOM 대량생성은 서버(NestJS) 프로세스 안의 인메모리 백그라운드 작업(fire-and-forget)으로 돈다 — DB에 별도 job 큐를 두지 않는다(2장 "캠페인당 코드 발급 요청(job)은 1회만 허용" 참고). 그래서 이 작업이 도는 도중 서버 프로세스가 재시작되거나 크래시되면, 그 작업은 완전히 유실되지만 `coupon_campaign.generation_status`는 그 순간의 값(`2`, 진행중)에 그대로 멈춰 남는다. `POST /campaigns/{id}/codes`는 `generation_status=1`일 때만, `POST /campaigns/{id}/codes/retry`는 `generation_status=4`일 때만 허용하므로, 이 상태에 빠진 캠페인은 정상 API로는 손댈 수 없다.
 
 ```text
 POST /campaigns/{id}/codes/abort
@@ -139,7 +139,7 @@ POST /campaigns/{id}/codes/abort
 - 되돌리기 전용이라 `edit_count`/`log_coupon_campaign` 둘 다 대상이 아니다(코드 발급은 그 두 축과 독립).
 - 살아있는 job이 실수로 abort된 경우까지 대비해, `SP_CAMPAIGN_CODE_GENERATE_ONE`의 슬롯 예약 조건부 UPDATE에도 `generation_status=2`를 함께 걸어둔다 — abort로 상태가 바뀐 뒤에는 그 뒤로 좀비 상태로 남아있을 루프가 코드를 더 만들 수 없고, 자신의 job이 빼앗겼음을 감지해 스스로 멈춘다(2.2의 상한 가드와 같은 방식).
 
-**감지 자동화(2026-07-23, 스케일아웃 점검)**: 위 복구 자체는 이미 DB 상태 기반이라 어느 서버 인스턴스가 처리해도 안전하지만, "정체됐다는 사실을 누가 알아채는가"는 지금까지 관리자가 화면을 보다가 우연히 발견하는 수동 방식이었다 — 레플리카를 여러 대 띄우고 롤링 배포가 잦아지는 스케일아웃 환경일수록 이 상황 자체는 더 자주 생기므로, 이 격차가 함께 커진다. `CodeGenerationStaleMonitorService`가 `CODE_GENERATION_STALE_MONITOR_CRON`(기본 5분) 주기로 위와 완전히 동일한 정체 판정 조건을 조회 전용 `SP_CAMPAIGN_CODE_GENERATION_STALE_LIST`로 확인해 서버 로그에 경고만 남긴다 — **상태를 바꾸지 않는다.** "정체됐다고 시스템이 자동으로 포기 선언하지 않는다"는 이 절의 기존 원칙은 그대로 유지하고, 그 원칙 위에서 발견 과정만 자동화한 것이다. 다른 크론 배치(`SessionCleanupService` 등)와 동일하게 `SpExecutorService.runExclusive`로 감싸 레플리카 여러 대가 같은 정체 job을 중복으로 경고하지 않는다(`04_DEV_CONVENTIONS.md` 4.1).
+**감지 자동화(2026-07-23, 스케일아웃 점검)**: 위 복구 자체는 이미 DB 상태 기반이라 어느 서버 인스턴스가 처리해도 안전하지만, "정체됐다는 사실을 누가 알아채는가"는 지금까지 관리자가 화면을 보다가 우연히 발견하는 수동 방식이었다 — 레플리카를 여러 대 띄우고 롤링 배포가 잦아지는 스케일아웃 환경일수록 이 상황 자체는 더 자주 생기므로, 이 격차가 함께 커진다. `CodeGenerationStaleMonitorService`가 `CODE_GENERATION_STALE_MONITOR_CRON`(기본 5분) 주기로 위와 완전히 동일한 정체 판정 조건을 조회 전용 `SP_CAMPAIGN_CODE_GENERATION_STALE_LIST`로 확인해 전용 로그 파일(`logs/code-generation-stale.log`)에 경고만 남긴다 — **상태를 바꾸지 않는다.** "정체됐다고 시스템이 자동으로 포기 선언하지 않는다"는 이 절의 기존 원칙은 그대로 유지하고, 그 원칙 위에서 발견 과정만 자동화한 것이다. 다른 크론 배치(`SessionCleanupService` 등)와 동일하게 `SpExecutorService.runExclusive`로 감싸 레플리카 여러 대가 같은 정체 job을 중복으로 경고하지 않는다(`04_DEV_CONVENTIONS.md` 4.1).
 
 ## 2.5 캠페인 종료(`status=4`)가 진행 중인 생성 루프를 멈추지 못하는 문제
 
