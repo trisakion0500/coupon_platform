@@ -11,7 +11,7 @@
 멀티테넌트 쿠폰 발급/사용 플랫폼 — 여러 게임사가 하나의 서버를 공유해 쿠폰을 발급·검증한다.
 
 - **핵심 기술**: Node.js 22 + NestJS + TypeScript · MySQL 8.4(Stored Procedure 전용) · Redis(ioredis) · React 18 + Vite + Ant Design
-- **정량 성과**: 테이블 13개, API 엔드포인트 42개, E2E 테스트 175개·단위 테스트 391개 CI 통과(2026-12-24 기준)
+- **정량 성과**: 테이블 13개, API 엔드포인트 42개, E2E 테스트 176개·단위 테스트 404개 CI 통과(2026-12-25 기준)
 - **기술적 강조점**: S2S HMAC-SHA256 서명 인증(리플레이 방지) · reserve/confirm 즉시확정 멱등 모델 · DB 락 기반 동시성 제어(오버셀 방지)
 
 ---
@@ -239,9 +239,9 @@ coupon_platform/
 - ✅ Backend 전체 구현 완료 — Auth/Company/Project/User/Campaign/CouponUsage API(엔드포인트 42개), Redis 3단계 도입(세션 캐시/nonce 재전송 방지/유저 단위 rate limit), S2S 인증 뒤 3단계 레이트리밋(프로젝트·회사·유저 단위, 뒤 단계 거부 시 앞 단계 토큰 반환), 레이트리밋 초과 이력 로깅+조회 화면, 스케일아웃 대응(그레이스풀 셧다운/크론 리더선출/캠페인 자동만료), Swagger 문서화(요청/응답 스키마)
 - ✅ Frontend 전체 구현 완료 — 로그인/회원가입/관리메뉴(회사·프로젝트·사용자·감사로그·레이트리밋로그)/캠페인 목록·등록·상세/쿠폰 사용 로그까지 화면 목록 전체 실제 백엔드 연동, 다국어(ko/en), 라우트별 코드 스플리팅
 - ✅ 로컬 개발 환경 설정 문서화 완료
-- ✅ GitHub Actions CI(`.github/workflows/ci.yml`) — PR과 main push마다 빌드와 테스트 실행. 2026-12-24 CI 실행 기준 테스트 수:
-  - backend 단위 테스트 391개
-  - backend E2E 175개(MySQL 8.4.9 빈 DB에 레포 SQL로 스키마 생성, Redis 끔/켬 두 경우 각각 실행)
+- ✅ GitHub Actions CI(`.github/workflows/ci.yml`) — PR과 main push마다 빌드와 테스트 실행. 2026-12-25 CI 실행 기준 테스트 수:
+  - backend 단위 테스트 404개
+  - backend E2E 176개(그중 DB TLS 접속 1개는 테스트용 MySQL 계정을 만들어 CI에서만 실행, MySQL 8.4.9 빈 DB에 레포 SQL로 스키마 생성, Redis 끔/켬 두 경우 각각 실행)
   - 제외: frontend·test_game_server는 테스트가 없어 설치·빌드(타입 검사)만 실행, lint는 CI에서 실행하지 않음
 
 세부 구현 내역은 [`docs/03_DEV_SETUP.md`](docs/03_DEV_SETUP.md), Redis/레이트리밋 설계 근거는 [`docs/09_AUTH_SECURITY.md`](docs/09_AUTH_SECURITY.md) 참고.

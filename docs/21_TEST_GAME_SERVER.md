@@ -128,6 +128,7 @@ test_game_server/
 | `DB_USER`                 | Y    | -         |                                                                          |
 | `DB_PASSWORD`              | Y    | -         |                                                                          |
 | `DB_NAME`                 | Y    | -         | `coupon_platform`                                                       |
+| `DB_SSL_CA`                | 조건부 | -         | TLS CA 인증서 경로. 접속은 항상 TLS(mysql2 3.27의 `caching_sha2_password` 공개키 조회 차단 대응). `DB_HOST`가 루프백이면 생략 가능(암호화만), 아니면 없을 때 즉시 종료 |
 | `ENCRYPTION_KEY`           | Y    | -         | `backend/.env`와 동일값(64자 hex) — `project.api_secret` 복호화용        |
 | `COUPON_SERVER_BASE_URL`   | Y    | -         | 예: `http://localhost:3001`                                            |
 | `TICK_INTERVAL_MS`         | N    | `5000`    | 시도 사이 간격                                                          |

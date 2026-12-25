@@ -3,6 +3,7 @@ import { join } from 'path';
 import { ConfigService } from '@nestjs/config';
 import mysql from 'mysql2/promise';
 import { CryptoService } from '../../src/common/crypto/crypto.service';
+import { resolveDbSsl } from '../../src/common/database/db-ssl.util';
 import { assertE2eDatabase, loadE2eEnv } from './env';
 
 /** src/scripts/fix-seed-phone.ts와 동일한 더미값 — 시드 계정 phone_number를 실제 로컬
@@ -69,6 +70,7 @@ export async function resetDatabase(): Promise<void> {
     user: env.DB_USER,
     password: env.DB_PASSWORD,
     database: env.DB_NAME,
+    ssl: resolveDbSsl(env.DB_HOST, env.DB_SSL_CA),
   });
   const logPool = mysql.createPool({
     host: env.LOG_DB_HOST,
@@ -76,6 +78,7 @@ export async function resetDatabase(): Promise<void> {
     user: env.LOG_DB_USER,
     password: env.LOG_DB_PASSWORD,
     database: env.LOG_DB_NAME,
+    ssl: resolveDbSsl(env.LOG_DB_HOST, env.LOG_DB_SSL_CA, 'LOG_DB_SSL_CA'),
   });
 
   try {

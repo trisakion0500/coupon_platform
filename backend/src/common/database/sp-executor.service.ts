@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import mysql, { Pool, PoolConnection } from 'mysql2/promise';
+import { resolveDbSsl } from './db-ssl.util';
 import { callStoredProcedure, SpCallResult } from './sp-result.util';
 
 export type { SpCallResult };
@@ -33,6 +34,11 @@ export class SpExecutorService implements OnModuleDestroy {
       // 10_API_COMMON.md 4장: 날짜/시간은 문자열로 전송 — Date 객체 변환/타임존 이슈를 피하기 위해
       // DATETIME 컬럼을 애초에 문자열로 받는다.
       dateStrings: true,
+      // 항상 TLS — mysql2 3.27의 caching_sha2_password 공개키 조회 차단 대응(db-ssl.util.ts)
+      ssl: resolveDbSsl(
+        configService.get<string>('DB_HOST'),
+        configService.get<string>('DB_SSL_CA'),
+      ),
     });
   }
 
