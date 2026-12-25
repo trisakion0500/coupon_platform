@@ -219,7 +219,7 @@ erDiagram
 | `log_audit` | 전체 (`company_id`/`project_id`/`created_by` 포함) | Append-Only 로그 테이블 원칙 — FK 없음. 실 운영 환경에서 메인 서비스 DB와 별도인 VM/DB에 둔다는 확정 전제([04_DEV_CONVENTIONS.md](./04_DEV_CONVENTIONS.md) 1장 참고) |
 | `log_coupon_campaign` | 전체 (`coupon_campaign_id`/`project_id`/`created_by` 포함) | 위와 동일한 로그 원칙 — 원본 스냅샷이라 원본 삭제/변경과 무관하게 값 보존 필요 |
 | `log_coupon_use` | 전체 (`project_id`/`coupon_campaign_id`/`created_by` 포함) | 위와 동일. `code_value`도 FK 아님 — 존재하지 않는 코드로 시도한 요청도 그대로 기록해야 하므로 |
-| `log_coupon_rate_limit` | 전체 (`project_id`/`company_id` 포함) | 위와 동일. `project_id`/`company_id`는 리젝트 시점엔 아직 `S2sAuthGuard` 검증 전이라 캐시/SP로 해석한 값이고, 해석 실패(존재하지 않는 api_key)면 NULL로 남는다 — FK를 걸 수 없는 이유이기도 함 |
+| `log_coupon_rate_limit` | 전체 (`project_id`/`company_id` 포함) | 위와 동일. 레이트리미터(`CouponUsageRateLimitGuard`)는 `S2sAuthGuard` 뒤에 실행되므로 `project_id`/`company_id`는 S2S 인증이 검증한 값이 그대로 들어가고, 현재 코드 경로에서는 NULL이 되지 않는다(존재하지 않는 api_key는 인증 단계에서 10010으로 거부돼 이 테이블에 기록되지 않음). 컬럼은 NULL 허용으로 남아 있다 — 2026-12-04 이전에는 인증 전에 거부해 api_key 해석 실패 시 NULL이 들어간 행이 있을 수 있기 때문(DDL 주석 참고) |
 
 ## 비정규화 FK 컬럼
 
