@@ -199,7 +199,7 @@ COUPON_USAGE_USER_RATE_LIMIT_WINDOW_SEC=60
 COUPON_USAGE_USER_RATE_LIMIT_MAX=30
 ```
 
-`ENCRYPTION_KEY`는 `phone_number`/`project.api_secret`를 AES-256-CBC로 암호화하는 데 쓰는 32바이트
+`ENCRYPTION_KEY`는 `phone_number`/`project.api_secret`를 AES-256-GCM으로 암호화하는 데 쓰는 32바이트
 hex 키다. 아래 명령으로 생성한다.
 
 ```bash
@@ -229,6 +229,9 @@ npm run fix-seed-phone
 로컬 `.env`의 `ENCRYPTION_KEY`로 sa/dev/mgr/op의 `phone_number`를 실제 복호화 가능한 값
 (`010-0000-0001`~`010-0000-0004`)으로 재암호화한다.
 
+> 시드만 있는 새 DB용이다. 이미 쓰던 DB에서 실행하면 시드 계정의 휴대폰번호를 위 더미값으로 덮어쓴다.
+> 기존 DB의 암호화 형식을 바꾸는 것은 4.4를 따른다.
+
 ### 4.2.2 시드 프로젝트 api_secret 정합성
 
 `project.sql`의 시드 데이터(`ADMIN_PROJECT`/`DEV_PROJECT`)도 4.2.1과 동일한 이유로 개발용
@@ -243,6 +246,9 @@ npm run fix-seed-secret
 재암호화하고, 콘솔에 평문 `api_key`/`api_secret` 쌍을 출력한다 — 매번 관리 콘솔로 새 프로젝트를
 만들지 않고도 시드 프로젝트로 바로 S2S 테스트(`test_game_server` 등)를 할 수 있다.
 
+> 시드만 있는 새 DB용이다. 이미 쓰던 DB에서 실행하면 시드 프로젝트의 Secret을 위 더미값으로 덮어써,
+> 그 Secret으로 서명하던 게임서버가 바로 실패한다. 기존 DB의 암호화 형식을 바꾸는 것은 4.4를 따른다.
+
 ## 4.3 실행
 
 ```bash
@@ -252,6 +258,35 @@ npm run start:dev
 서버 기동 확인: `http://localhost:3001/health`
 
 `SWAGGER_ENABLED=true`이면 Swagger UI를 `http://localhost:3001/docs`에서 확인할 수 있다.
+
+## 4.4 기존 DB 암호화 형식 전환 (AES-256-CBC → AES-256-GCM)
+
+2026-12-28 이전 코드로 쓰던 DB는 `user.phone_number`, `project.api_secret`, `project.api_secret_prev`가
+구 AES-256-CBC 형식이라 새 버전 서버가 읽지 못한다(서버에 CBC 폴백 없음, 형식은
+[09_AUTH_SECURITY.md](./09_AUTH_SECURITY.md) 2.1 "저장 암호화 형식"). 아래 순서로 한 번 변환한다.
+
+1. **백업** — 메인 DB를 덤프한다(로그 DB는 변환 대상이 아니다). 백업 파일은 저장소에 커밋하지 않는다
+2. **중지** — `backend`와 `test_game_server`를 모두 멈춘다(변환 중 값이 바뀌지 않게)
+3. **SP 재적용** — `database/procedures/SP_PROJECT_GET_BY_API_KEY.sql`을 메인 DB에 다시 적용한다
+   (결과에 `api_key`가 추가됐다. 적용하지 않으면 새 서버의 S2S 인증이 오류로 실패한다)
+4. **dry-run** — `backend`에서 실행한다. 아무것도 바꾸지 않고 컬럼별 건수만 출력한다
+
+   ```bash
+   npm run migrate-encryption
+   ```
+
+   복호화나 평문 형식 검사에 실패한 행이 하나라도 있으면 테이블·컬럼·ID만 출력하고 종료 코드 1로 끝난다.
+   이 경우 원인을 해결하기 전에는 apply하지 않는다
+5. **apply** — 전체를 한 트랜잭션으로 변환한다. 중간에 하나라도 어긋나면 전부 롤백된다.
+   `updated_at`·`edit_count`는 바뀌지 않고, 이미 v2인 값은 건너뛰므로 다시 실행해도 안전하다
+
+   ```bash
+   npm run migrate-encryption -- --apply
+   ```
+
+6. **새 버전 시작** — `backend`와 `test_game_server`를 새 코드로 띄운다
+
+되돌리기: 1번 백업을 복원하고 이전 코드로 띄운다(이전 코드는 v2 형식을 읽지 못한다).
 
 ---
 
@@ -324,13 +359,16 @@ VS Code 에디터의 `test/` 파일 타입체크에는 영향을 주지 않는�
 `.env.test`는 `.env`와 마찬가지로 gitignore 대상이라 각자 로컬에서만 관리한다.
 
 현재 8개 도메인(auth/company/project/user·user_role/campaign(+코드발급)/coupon-usage(S2S)/
-coupon-use-log/log-audit) 175개 테스트로 `docs/09~18`에 문서화된 API 전체를 커버한다. 새 API를
+coupon-use-log/log-audit) 176개 테스트로 `docs/09~18`에 문서화된 API 전체를 커버한다. 새 API를
 추가하면 해당 도메인 스펙 파일에 케이스를 이어 붙이고, 새 도메인이면 위 유틸을 재사용해
 `test/<domain>.e2e-spec.ts`를 신설한다.
 
 이 밖에 DB TLS 접속 확인 1개(`test/db-tls.e2e-spec.ts` — 인증 캐시가 빈 새 계정이 TLS 없이는 실패하고
 TLS로는 성공하는지)는 테스트용 MySQL 계정을 만들고 지우므로 CI(`CI=true`)의 일회용 MySQL에서만 돌고,
 로컬에서는 건너뛴다(skipped 1개로 표시).
+
+암호화 변환 스크립트 DB 테스트 9개(`test/migrate-encryption.e2e-spec.ts`, 4.4의 `npm run migrate-encryption`)도
+같은 이유로 CI에서만 돈다 — 전용 스키마(`coupon_platform_migration_e2e`)를 만들어 그 안에서만 쓰고 끝에 지운다.
 
 **작성 시 주의할 점 2가지**:
 

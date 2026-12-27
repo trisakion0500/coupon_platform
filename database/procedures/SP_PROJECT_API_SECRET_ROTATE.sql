@@ -4,7 +4,7 @@ CREATE PROCEDURE `SP_PROJECT_API_SECRET_ROTATE` (
     IN i_project_id      BIGINT UNSIGNED,  -- 재발급 대상 프로젝트 ID
     IN i_edit_count      INT UNSIGNED,     -- 낙관적 동시성 제어 토큰(2.3 조회 시 받은 edit_count 그대로)
     IN i_user_id         BIGINT UNSIGNED,  -- 요청자 user_id (JWT 페이로드 값 그대로 신뢰)
-    IN i_new_api_secret_enc VARCHAR(255)   -- 새 API Secret AES-256-CBC 암호화값 (앱 레이어에서 암호화 완료)
+    IN i_new_api_secret_enc VARCHAR(255)   -- 새 API Secret AES-256-GCM 암호화값 (앱 레이어에서 암호화 완료)
 ) COMMENT 'API Secret 재발급 - Grace Period 방식 + edit_count 낙관적 락 (13_PROJECT_API.md 2.5)'
 BEGIN
     -- ------------------------------------------------------------------------------------------------------------ --
@@ -20,6 +20,7 @@ BEGIN
     --        "호출자가 최신 상태를 보고 요청한 게 맞는가"(concurrency)라 `coupon_campaign.edit_count`
     --        와 동일한 낙관적 락으로 해결한다(project.sql 헤더 주석 참고) — 더블클릭/재시도는 항상
     --        같은(오래된) edit_count를 들고 오므로 두 번째 요청이 정확히 충돌(30005)로 걸러진다.
+    -- 수정2: 2026.12.28 trisakion — 파라미터 설명만 수정(암호화 방식 AES-256-CBC → AES-256-GCM, 동작 변경 없음).
     --        내용 : 존재 확인(31002) 후, FN_IS_SUPER_ADMIN(i_user_id)이 아니면 FN_GET_PROJECT_ROLE_CODE로
     --        해당 project_id에서의 실제 role_code를 확인해 DEVELOPER(20) 이상인지 재검증한다
     --        (13_PROJECT_API.md 2.5 Business Rules — JWT의 role_code는 여러 프로젝트 중 최고

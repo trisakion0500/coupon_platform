@@ -1,6 +1,6 @@
 import { ExecutionContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { CryptoService } from '../crypto/crypto.service';
+import { CryptoAad, CryptoService } from '../crypto/crypto.service';
 import { SpExecutorService } from '../database/sp-executor.service';
 import { RedisService } from '../redis/redis.service';
 import { ResultCode } from '../response/result-code.enum';
@@ -49,7 +49,7 @@ describe('S2sAuthGuard', () => {
 
     spExecutor = { callProcedure: jest.fn() };
     crypto = {
-      decrypt: jest.fn((v: string) => `plain:${v}`),
+      decrypt: jest.fn<string, [string, string]>((v) => `plain:${v}`),
       hmacSha256Hex: jest.fn().mockReturnValue('deadbeef'),
       timingSafeEqualHex: jest.fn((a: string, b: string) => a === b),
     };
@@ -120,7 +120,13 @@ describe('S2sAuthGuard', () => {
     spExecutor.callProcedure.mockResolvedValueOnce({
       result: 0,
       data: [
-        { project_id: 1, status: 0, api_secret: 'enc', api_secret_prev: null },
+        {
+          project_id: 1,
+          status: 0,
+          api_key: 'test-key',
+          api_secret: 'enc',
+          api_secret_prev: null,
+        },
       ],
     });
     const context = buildContext(buildRequest(validHeaders()));
@@ -134,7 +140,13 @@ describe('S2sAuthGuard', () => {
     spExecutor.callProcedure.mockResolvedValueOnce({
       result: 0,
       data: [
-        { project_id: 1, status: 1, api_secret: 'enc', api_secret_prev: null },
+        {
+          project_id: 1,
+          status: 1,
+          api_key: 'test-key',
+          api_secret: 'enc',
+          api_secret_prev: null,
+        },
       ],
     });
     crypto.timingSafeEqualHex.mockReturnValue(false);
@@ -153,6 +165,7 @@ describe('S2sAuthGuard', () => {
           {
             project_id: 1,
             status: 1,
+            api_key: 'test-key',
             api_secret: 'enc',
             api_secret_prev: null,
           },
@@ -166,6 +179,59 @@ describe('S2sAuthGuard', () => {
     });
   });
 
+  it('builds the decryption AAD from the DB api_key, not the request header, for both secrets', async () => {
+    // api_key 컬럼 collation이 대소문자를 구분하지 않아 헤더와 DB 값이 다를 수 있다.
+    const dbApiKey = 'abcdef0123';
+    spExecutor.callProcedure
+      .mockResolvedValueOnce({
+        result: 0,
+        data: [
+          {
+            project_id: 1,
+            status: 1,
+            api_key: dbApiKey,
+            api_secret: 'enc-current',
+            api_secret_prev: 'enc-prev',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ result: 0 });
+    // 현재 Secret은 불일치, 이전 Secret(유예기간)으로 통과
+    crypto.timingSafeEqualHex
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    const context = buildContext(
+      buildRequest({ ...validHeaders(), 'X-API-Key': dbApiKey.toUpperCase() }),
+    );
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(crypto.decrypt).toHaveBeenNthCalledWith(
+      1,
+      'enc-current',
+      CryptoAad.apiSecret(dbApiKey),
+    );
+    expect(crypto.decrypt).toHaveBeenNthCalledWith(
+      2,
+      'enc-prev',
+      CryptoAad.apiSecret(dbApiKey),
+    );
+  });
+
+  it('fails with an SP re-apply error when the lookup SP does not return api_key', async () => {
+    spExecutor.callProcedure.mockResolvedValueOnce({
+      result: 0,
+      data: [
+        { project_id: 1, status: 1, api_secret: 'enc', api_secret_prev: null },
+      ],
+    });
+    const context = buildContext(buildRequest(validHeaders()));
+
+    await expect(guard.canActivate(context)).rejects.toThrow(
+      /SP_PROJECT_GET_BY_API_KEY.*api_key/,
+    );
+    expect(crypto.decrypt).not.toHaveBeenCalled();
+  });
+
   it('passes and attaches project identity to the request on success', async () => {
     spExecutor.callProcedure
       .mockResolvedValueOnce({
@@ -174,6 +240,7 @@ describe('S2sAuthGuard', () => {
           {
             project_id: 42,
             status: 1,
+            api_key: 'test-key',
             api_secret: 'enc',
             api_secret_prev: null,
             project_code: 'DEV_PROJECT',
@@ -198,6 +265,7 @@ describe('S2sAuthGuard', () => {
     const projectRow = {
       project_id: 42,
       status: 1,
+      api_key: 'test-key',
       api_secret: 'enc',
       api_secret_prev: null,
       project_code: 'DEV_PROJECT',

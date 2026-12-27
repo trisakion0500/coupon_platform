@@ -45,7 +45,7 @@
 ```
 [test_game_server]
   1. coupon DB ── CALL SPTG_*(...) 로만 조회 (project / coupon_campaign / coupon_code / coupon_code_usage)
-  2. project.api_secret(SP가 암호문 그대로 반환) → AES-256-CBC 복호화 (ENCRYPTION_KEY, SP 밖에서 수행)
+  2. project.api_secret(SP가 암호문 그대로 반환) → AES-256-GCM 복호화 (ENCRYPTION_KEY + AAD `project.api_secret:{api_key}`, SP 밖에서 수행)
   3. HMAC-SHA256 서명 생성 (S2sAuthGuard.buildStringToSign과 동일 규칙, 자체 구현)
   4. HTTP ── POST /v1/coupons/{code}/reserve, /confirm  (coupon_platform 백엔드)
 ```

@@ -1,6 +1,8 @@
 -- ------------------------------------------------------------------------------------------------------------ --
 -- 명칭 : user
 -- 작성 : 2026.07.15 trisakion
+-- 수정1: 2026.12.28 trisakion — phone_number 암호화를 AES-256-GCM으로 변경("v2:" 접두어, AAD "user.phone_number",
+--        docs/09_AUTH_SECURITY.md 2.1). 컬럼 정의는 그대로다
 -- 내용 : 플랫폼 사용자 계정 (회사 소속 사용자)
 -- ------------------------------------------------------------------------------------------------------------ --
 SET FOREIGN_KEY_CHECKS = 0;
@@ -13,7 +15,7 @@ CREATE TABLE `user` (
   `password_hash`			VARCHAR(255)			NOT NULL															COMMENT '비밀번호 해시',
   `user_name`				VARCHAR(100)			NOT NULL															COMMENT '사용자명',
   `email`					VARCHAR(200)			NOT NULL															COMMENT '이메일 (알림/연락용)',
-  `phone_number`			VARCHAR(255)			NOT NULL															COMMENT '휴대폰 번호(AES-256-CBC 암호화(Base64))',
+  `phone_number`			VARCHAR(255)			NOT NULL															COMMENT '휴대폰 번호(AES-256-GCM 암호화, "v2:"+Base64)',
   `department`				VARCHAR(100)																				COMMENT '부서',
   `position`				VARCHAR(100)																				COMMENT '직급',
   `status`					TINYINT		UNSIGNED	NOT NULL	DEFAULT 0												COMMENT '상태 (0:가입승인대기, 1:가입승인, 2: 가입반려, 3: 사용중지)',
@@ -30,7 +32,7 @@ CREATE TABLE `user` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='플랫폼 사용자 계정';
 -- phone_number 시드값은 project.sql의 api_secret과 동일한 개발용 플레이스홀더다(실제 ENCRYPTION_KEY로
 -- 암호화된 값이 아님) — ENCRYPTION_KEY는 환경마다 달라 이 DDL에 특정 키로 암호화한 값을 고정 커밋할 수
--- 없다. 이 DDL 적용 후 `npm run fix-seed-phone`(backend, 2026-07-19 추가)을 실행하면 로컬 .env의
+-- 없다. 이 DDL 적용 후 `npm run fix-seed-phone`(backend, 2026-07-19 추가, 시드만 있는 새 DB용)을 실행하면 로컬 .env의
 -- ENCRYPTION_KEY로 sa/dev/mgr/op phone_number를 실제 복호화 가능한 값으로 갱신한다(GET /auth/me 등
 -- 복호화 경로 테스트 시 필요).
 INSERT INTO `user` (`user_id`, `company_id`, `requested_project_id`, `login_id`, `password_hash`, `user_name`, `email`, `phone_number`, `department`, `position`, `status`, `created_at`, `updated_at`)

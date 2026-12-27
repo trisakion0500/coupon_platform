@@ -2,7 +2,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { ConfigService } from '@nestjs/config';
 import mysql from 'mysql2/promise';
-import { CryptoService } from '../common/crypto/crypto.service';
+import { CryptoAad, CryptoService } from '../common/crypto/crypto.service';
 import { resolveDbSsl } from '../common/database/db-ssl.util';
 
 /** 시드 계정별 평문 휴대폰번호 — 회사 로고나 실제 인물과 무관한 개발용 더미값. */
@@ -51,7 +51,7 @@ async function main(): Promise<void> {
 
   try {
     for (const [loginId, phoneNumber] of Object.entries(SEED_PHONE_NUMBERS)) {
-      const encrypted = crypto.encrypt(phoneNumber);
+      const encrypted = crypto.encrypt(phoneNumber, CryptoAad.phoneNumber);
       const [result] = await pool.query(
         'UPDATE `user` SET `phone_number` = ? WHERE `login_id` = ?',
         [encrypted, loginId],

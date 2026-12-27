@@ -74,7 +74,7 @@ user.status = 0 (가입승인대기)
 ```
 
 `login_id`는 영문(a-z, A-Z), 숫자(0-9), `_`, `.`, `-`만 허용한다. 그 외 문자 포함 시 30002(입력값 형식 오류).
-`phone_number`는 필수이며 서버에서 AES-256-CBC로 암호화되어 저장된다(평문 최대 20자). `department`/`position`은 선택 입력.
+`phone_number`는 필수이며 서버에서 AES-256-GCM으로 암호화되어 저장된다(평문 최대 20자). `department`/`position`은 선택 입력.
 
 IP당 요청 제한이 적용된다([09_AUTH_SECURITY.md](./09_AUTH_SECURITY.md) 1.4 참고).
 

@@ -7,7 +7,7 @@ import ms from 'ms';
 import type { StringValue } from 'ms';
 import { AuditAction } from '../common/audit-log/audit-action.enum';
 import { AuditLogService } from '../common/audit-log/audit-log.service';
-import { CryptoService } from '../common/crypto/crypto.service';
+import { CryptoAad, CryptoService } from '../common/crypto/crypto.service';
 import { SpExecutorService } from '../common/database/sp-executor.service';
 import type { JwtPayload } from '../common/jwt-auth/jwt-payload.interface';
 import { BusinessException } from '../common/response/business.exception';
@@ -81,7 +81,10 @@ export class AuthService {
 
   async signup(dto: SignupDto) {
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
-    const phoneNumberEnc = this.crypto.encrypt(dto.phone_number);
+    const phoneNumberEnc = this.crypto.encrypt(
+      dto.phone_number,
+      CryptoAad.phoneNumber,
+    );
 
     const { result, data } = await this.spExecutor.callProcedure<UserRow[]>(
       'SP_USER_SIGNUP',
@@ -322,7 +325,10 @@ export class AuthService {
       login_id: user.login_id,
       user_name: user.user_name,
       email: user.email,
-      phone_number: this.crypto.decrypt(user.phone_number),
+      phone_number: this.crypto.decrypt(
+        user.phone_number,
+        CryptoAad.phoneNumber,
+      ),
       department: user.department,
       position: user.position,
       status: user.status,

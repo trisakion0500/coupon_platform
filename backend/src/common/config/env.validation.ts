@@ -58,7 +58,7 @@ export const envValidationSchema = Joi.object({
   JWT_ACCESS_EXPIRES_IN: Joi.string().default('15m'),
   JWT_REFRESH_EXPIRES_IN: Joi.string().default('7d'),
 
-  // AES-256-CBC 키(user.phone_number/project.api_secret 공용) — 32바이트를 hex(64자)로 표현
+  // AES-256-GCM 키(user.phone_number/project.api_secret 공용) — 32바이트를 hex(64자)로 표현
   ENCRYPTION_KEY: Joi.string()
     .pattern(/^[0-9a-fA-F]{64}$/)
     .required()

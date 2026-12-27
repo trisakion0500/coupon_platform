@@ -6,13 +6,14 @@ CREATE PROCEDURE `SP_PROJECT_CREATE` (
     IN i_project_name      VARCHAR(100),     -- 프로젝트명
     IN i_description       VARCHAR(1000),    -- 설명 (선택)
     IN i_api_key           VARCHAR(64),      -- 서버간 호출용 API Key (앱 레이어에서 생성)
-    IN i_api_secret_enc    VARCHAR(255),     -- API Secret AES-256-CBC 암호화값 (앱 레이어에서 암호화 완료)
+    IN i_api_secret_enc    VARCHAR(255),     -- API Secret AES-256-GCM 암호화값 (앱 레이어에서 암호화 완료)
     IN i_requester_user_id BIGINT UNSIGNED   -- 호출자 user_id (JWT 페이로드 값 그대로 신뢰)
 ) COMMENT '프로젝트 생성 - SUPER_ADMIN 재검증, api_key/api_secret 발급 후 INSERT (13_PROJECT_API.md 2.1)'
 BEGIN
     -- ------------------------------------------------------------------------------------------------------------ --
     -- 명칭 : SP_PROJECT_CREATE
     -- 작성 : 2026.07.19 trisakion
+    -- 수정1: 2026.12.28 trisakion — 파라미터 설명만 수정(암호화 방식 AES-256-CBC → AES-256-GCM, 동작 변경 없음).
     -- 내용 : 프로젝트 생성. company_id 존재(31001) 확인 후 company_id 범위 내 project_code
     --        중복(32001)을 사전 체크한 뒤 INSERT한다. api_key/api_secret은 이미 앱 레이어
     --        (ProjectService)에서 생성/암호화가 끝난 값을 그대로 저장한다 — SP는 암호화 로직을

@@ -69,7 +69,7 @@ async function tick(): Promise<void> {
   const client = new CouponS2sClient({
     baseUrl: config.couponServerBaseUrl,
     apiKey: campaign.api_key,
-    apiSecret: decryptProjectSecret(campaign.api_secret),
+    apiSecret: decryptProjectSecret(campaign.api_secret, campaign.api_key),
   });
 
   const ctx: ScenarioContext = {
@@ -78,7 +78,7 @@ async function tick(): Promise<void> {
     credentials: {
       baseUrl: config.couponServerBaseUrl,
       apiKey: campaign.api_key,
-      apiSecretPlain: decryptProjectSecret(campaign.api_secret),
+      apiSecretPlain: decryptProjectSecret(campaign.api_secret, campaign.api_key),
     },
     pickGameUserId,
     history,

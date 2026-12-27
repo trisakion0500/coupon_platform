@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
-import { CryptoService } from '../crypto/crypto.service';
+import { CryptoAad, CryptoService } from '../crypto/crypto.service';
 import { SpExecutorService } from '../database/sp-executor.service';
 import { RedisService } from '../redis/redis.service';
 import { BusinessException } from '../response/business.exception';
@@ -28,6 +28,8 @@ interface S2sHeaders {
 interface ProjectRow {
   project_id: number;
   status: number;
+  /** DB에 저장된 api_key — Secret 복호화 AAD는 요청 헤더가 아니라 이 값으로 만든다. */
+  api_key: string;
   api_secret: string;
   api_secret_prev: string | null;
   secret_rotated_at: string | null;
@@ -154,6 +156,12 @@ export class S2sAuthGuard implements CanActivate {
     if (result !== 0 || !data?.[0]) {
       throw new BusinessException(ResultCode.S2S_INVALID_API_KEY);
     }
+    if (!data[0].api_key) {
+      // 2026-12-28 이전 SP는 api_key를 반환하지 않는다 — DB에 SP를 다시 적용해야 한다.
+      throw new Error(
+        'SP_PROJECT_GET_BY_API_KEY 결과에 api_key가 없습니다. SP를 최신 버전으로 다시 적용하세요.',
+      );
+    }
 
     return data[0];
   }
@@ -189,7 +197,12 @@ export class S2sAuthGuard implements CanActivate {
     ].filter((value): value is string => !!value);
 
     const matched = encryptedCandidates.some((encryptedSecret) => {
-      const secret = this.crypto.decrypt(encryptedSecret);
+      // 헤더의 X-API-Key가 아니라 DB 값으로 AAD를 만든다 — api_key 컬럼 collation이 대소문자를
+      // 구분하지 않아 헤더 값과 DB 값의 대소문자가 다를 수 있다.
+      const secret = this.crypto.decrypt(
+        encryptedSecret,
+        CryptoAad.apiSecret(project.api_key),
+      );
       const expectedSignature = this.crypto.hmacSha256Hex(secret, stringToSign);
       return this.crypto.timingSafeEqualHex(expectedSignature, signature);
     });

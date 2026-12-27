@@ -2,7 +2,10 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { ConfigService } from '@nestjs/config';
 import mysql from 'mysql2/promise';
-import { CryptoService } from '../../src/common/crypto/crypto.service';
+import {
+  CryptoAad,
+  CryptoService,
+} from '../../src/common/crypto/crypto.service';
 import { resolveDbSsl } from '../../src/common/database/db-ssl.util';
 import { assertE2eDatabase, loadE2eEnv } from './env';
 
@@ -99,7 +102,7 @@ export async function resetDatabase(): Promise<void> {
     // ENCRYPTION_KEY로 고정 커밋할 수 없는 플레이스홀더라(fix-seed-phone.ts와 동일 이유), 리셋
     // 직후 실제 로컬 ENCRYPTION_KEY로 다시 암호화해야 GET /auth/me 등 복호화 경로가 500이 안 난다.
     for (const [loginId, phoneNumber] of Object.entries(SEED_PHONE_NUMBERS)) {
-      const encrypted = crypto.encrypt(phoneNumber);
+      const encrypted = crypto.encrypt(phoneNumber, CryptoAad.phoneNumber);
       await mainPool.query(
         'UPDATE `user` SET `phone_number` = ? WHERE `login_id` = ?',
         [encrypted, loginId],

@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { AuditAction } from '../common/audit-log/audit-action.enum';
 import { AuditLogService } from '../common/audit-log/audit-log.service';
-import { CryptoService } from '../common/crypto/crypto.service';
+import { CryptoAad, CryptoService } from '../common/crypto/crypto.service';
 import { SpExecutorService } from '../common/database/sp-executor.service';
 import { BusinessException } from '../common/response/business.exception';
 import {
@@ -132,7 +132,10 @@ export class ProjectService {
   ): Promise<ProjectCreateResponse> {
     const apiKey = this.generateRandomHex();
     const apiSecretPlain = this.generateRandomHex();
-    const apiSecretEnc = this.crypto.encrypt(apiSecretPlain);
+    const apiSecretEnc = this.crypto.encrypt(
+      apiSecretPlain,
+      CryptoAad.apiSecret(apiKey),
+    );
 
     const { result, data } = await this.spExecutor.callProcedure<
       ProjectCreateRow[]
@@ -330,14 +333,22 @@ export class ProjectService {
    * 활성 user_role이 있어야 한다(SP_PROJECT_API_SECRET_ROTATE 내부에서 FN_IS_SUPER_ADMIN +
    * FN_CHECK_PROJECT_ACCESS로 재검증 — role_code는 넘기지 않고 user_id만 전달한다).
    * 새 평문 Secret은 여기서 생성해 암호화값만 SP에 전달하고, 응답에는 이 평문을 직접 얹는다.
+   *
+   * 암호화 AAD에 api_key가 필요해 {@link getById}로 먼저 조회한다. getById가 없음(31002) →
+   * 권한(20001) 순서로 먼저 거르고, 충돌(30005)은 재발급 SP가 판단하므로 에러 순서는 그대로다.
+   * api_key는 생성 후 바뀌지 않아 두 호출 사이에 값이 달라질 일이 없다.
    */
   async rotateApiSecret(
     projectId: number,
     dto: RotateApiSecretDto,
     requester: ProjectRequester,
   ): Promise<ApiSecretRotateResponse> {
+    const { api_key: apiKey } = await this.getById(projectId, requester);
     const apiSecretPlain = this.generateRandomHex();
-    const apiSecretEnc = this.crypto.encrypt(apiSecretPlain);
+    const apiSecretEnc = this.crypto.encrypt(
+      apiSecretPlain,
+      CryptoAad.apiSecret(apiKey),
+    );
 
     const { result, data } = await this.spExecutor.callProcedure<
       ApiSecretRotateRow[]

@@ -10,7 +10,7 @@
 | Database        | MySQL 8.4                                                   |
 | Data Access     | mysql2 — Stored Procedure / Function 전용 (Native SQL 직접 작성 금지) — 운영 DB 계정은 SP 실행(EXECUTE) 권한만 부여하는 걸 목표로 하므로, 테이블 직접 SELECT/INSERT는 물론 `GET_LOCK()` 같은 순수 세션 함수 호출조차 raw SQL로는 실행 안 될 수 있다(`04_DEV_CONVENTIONS.md` 4.1의 `SP_LOCK_ACQUIRE`/`RELEASE`가 이 원칙으로 raw SQL을 SP로 교체한 사례) |
 | Authentication  | JWT (HS256) + user_session (사용자 인증)                    |
-| S2S Authentication | API Key + HMAC-SHA256 요청 서명 — 게임서버 → 쿠폰서버, Secret은 AES-256-CBC 가역 암호화 저장(단방향 해시 아님), Timestamp+Nonce로 재전송 방지, grace period 방식 재발급 |
+| S2S Authentication | API Key + HMAC-SHA256 요청 서명 — 게임서버 → 쿠폰서버, Secret은 AES-256-GCM 가역 암호화 저장(단방향 해시 아님), Timestamp+Nonce로 재전송 방지, grace period 방식 재발급 |
 | Password Hash   | bcrypt (rounds=12)                                          |
 | API Style       | REST + JSON                                                 |
 | Logging         | log_audit (감사 로그) + application log (log4js, 전 요청/응답 상세 기록 + 민감정보 마스킹 — `04_DEV_CONVENTIONS.md` 1.1) |
@@ -85,11 +85,11 @@ DB 접속은 항상 TLS다 — mysql2 3.27부터 TLS 없는 접속에서는 `cac
 
 `09_AUTH_SECURITY.md` 1장 — Access Token은 stateless 검증(서명+만료), Refresh Token은 `user_session.refresh_token_hash`와 대조하는 stateful 검증이라 역할이 다르다. `11_AUTH_API.md` 6개 엔드포인트(회원가입/로그인/로그아웃/재발급/내정보/비번변경) 전부 구현 완료.
 
-### 암호화 (AES-256-CBC)
+### 암호화 (AES-256-GCM)
 
 | 변수             | 기본값 | 용도 |
 | ---------------- | ------ | ---- |
-| `ENCRYPTION_KEY` | (필수, 64자 hex = 32바이트) | `user.phone_number`와 `project.api_secret` 양쪽이 공유하는 AES-256-CBC 키. `CryptoService`(`backend/src/common/crypto/crypto.service.ts`)가 암/복호화에 사용한다. `npm run keygen`으로 생성 |
+| `ENCRYPTION_KEY` | (필수, 64자 hex = 32바이트) | `user.phone_number`와 `project.api_secret` 양쪽이 공유하는 AES-256-GCM 키(암호문 형식·AAD는 `09_AUTH_SECURITY.md` 2.1). `CryptoService`(`backend/src/common/crypto/crypto.service.ts`)가 암/복호화에 사용한다. `npm run keygen`으로 생성 |
 
 전용 키를 따로 두지 않고 두 용도(휴대폰번호/서버간 Secret)에 재사용하는 이유는 `09_AUTH_SECURITY.md` 2.1 참고 — 이미 있는 가역 암호화 인프라를 재사용하는 것이 별도 키 관리 비용을 늘릴 만큼 위협 모델이 다르지 않다고 판단했기 때문이다.
 

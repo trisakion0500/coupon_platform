@@ -2669,7 +2669,7 @@ CREATE PROCEDURE `SP_PROJECT_API_SECRET_ROTATE` (
     IN i_project_id      BIGINT UNSIGNED,  -- 재발급 대상 프로젝트 ID
     IN i_edit_count      INT UNSIGNED,     -- 낙관적 동시성 제어 토큰(2.3 조회 시 받은 edit_count 그대로)
     IN i_user_id         BIGINT UNSIGNED,  -- 요청자 user_id (JWT 페이로드 값 그대로 신뢰)
-    IN i_new_api_secret_enc VARCHAR(255)   -- 새 API Secret AES-256-CBC 암호화값 (앱 레이어에서 암호화 완료)
+    IN i_new_api_secret_enc VARCHAR(255)   -- 새 API Secret AES-256-GCM 암호화값 (앱 레이어에서 암호화 완료)
 ) COMMENT 'API Secret 재발급 - Grace Period 방식 + edit_count 낙관적 락 (13_PROJECT_API.md 2.5)'
 BEGIN
     -- ------------------------------------------------------------------------------------------------------------ --
@@ -2685,6 +2685,7 @@ BEGIN
     --        "호출자가 최신 상태를 보고 요청한 게 맞는가"(concurrency)라 `coupon_campaign.edit_count`
     --        와 동일한 낙관적 락으로 해결한다(project.sql 헤더 주석 참고) — 더블클릭/재시도는 항상
     --        같은(오래된) edit_count를 들고 오므로 두 번째 요청이 정확히 충돌(30005)로 걸러진다.
+    -- 수정2: 2026.12.28 trisakion — 파라미터 설명만 수정(암호화 방식 AES-256-CBC → AES-256-GCM, 동작 변경 없음).
     --        내용 : 존재 확인(31002) 후, FN_IS_SUPER_ADMIN(i_user_id)이 아니면 FN_GET_PROJECT_ROLE_CODE로
     --        해당 project_id에서의 실제 role_code를 확인해 DEVELOPER(20) 이상인지 재검증한다
     --        (13_PROJECT_API.md 2.5 Business Rules — JWT의 role_code는 여러 프로젝트 중 최고
@@ -2837,13 +2838,14 @@ CREATE PROCEDURE `SP_PROJECT_CREATE` (
     IN i_project_name      VARCHAR(100),     -- 프로젝트명
     IN i_description       VARCHAR(1000),    -- 설명 (선택)
     IN i_api_key           VARCHAR(64),      -- 서버간 호출용 API Key (앱 레이어에서 생성)
-    IN i_api_secret_enc    VARCHAR(255),     -- API Secret AES-256-CBC 암호화값 (앱 레이어에서 암호화 완료)
+    IN i_api_secret_enc    VARCHAR(255),     -- API Secret AES-256-GCM 암호화값 (앱 레이어에서 암호화 완료)
     IN i_requester_user_id BIGINT UNSIGNED   -- 호출자 user_id (JWT 페이로드 값 그대로 신뢰)
 ) COMMENT '프로젝트 생성 - SUPER_ADMIN 재검증, api_key/api_secret 발급 후 INSERT (13_PROJECT_API.md 2.1)'
 BEGIN
     -- ------------------------------------------------------------------------------------------------------------ --
     -- 명칭 : SP_PROJECT_CREATE
     -- 작성 : 2026.07.19 trisakion
+    -- 수정1: 2026.12.28 trisakion — 파라미터 설명만 수정(암호화 방식 AES-256-CBC → AES-256-GCM, 동작 변경 없음).
     -- 내용 : 프로젝트 생성. company_id 존재(31001) 확인 후 company_id 범위 내 project_code
     --        중복(32001)을 사전 체크한 뒤 INSERT한다. api_key/api_secret은 이미 앱 레이어
     --        (ProjectService)에서 생성/암호화가 끝난 값을 그대로 저장한다 — SP는 암호화 로직을
@@ -2945,6 +2947,9 @@ BEGIN
     --        호출하고 있어 별도 추가 조회 없이 이 SP 결과에 얹어서 공짜로 얻는다.
     -- 수정2: 2026.12.04 trisakion — company_id 추가 반환. 쿠폰 사용 레이트리밋 가드
     --        (CouponUsageRateLimitGuard)가 인증 통과 후 회사 단위 버킷 키로 쓴다.
+    -- 수정3: 2026.12.28 trisakion — api_key 추가 반환. api_secret/api_secret_prev가 AES-256-GCM으로
+    --        바뀌면서 복호화 AAD("project.api_secret:{api_key}")에 DB의 api_key가 필요하다(요청 헤더 값은
+    --        collation상 대소문자가 다를 수 있어 쓰지 않는다).
     -- 내용 : S2S 인증 가드(docs/09_AUTH_SECURITY.md 2.4 3~4번)가 X-API-Key로 project를 조회할 때 사용.
     --        RESULT SELECT 규약(docs/04_DEV_CONVENTIONS.md 3.4)을 따른다 — 첫 SELECT는 RESULT 단일 행,
     --        성공(0)일 때만 두 번째 SELECT로 project 행(암호화된 api_secret/api_secret_prev 포함)을 반환한다.
@@ -2973,6 +2978,7 @@ BEGIN
         SELECT
             p.`project_id`,
             p.`status`,
+            p.`api_key`,
             p.`api_secret`,
             p.`api_secret_prev`,
             p.`secret_rotated_at`,
@@ -4516,7 +4522,7 @@ CREATE PROCEDURE `SP_USER_SIGNUP` (
     IN i_password_hash         VARCHAR(255),      -- bcrypt 해시(앱 레이어에서 해시 완료 후 전달)
     IN i_user_name             VARCHAR(100),      -- 사용자명
     IN i_email                 VARCHAR(200),      -- 이메일
-    IN i_phone_number_enc      VARCHAR(255),      -- 휴대폰번호 AES-256-CBC 암호화값(앱 레이어에서 암호화 완료 후 전달)
+    IN i_phone_number_enc      VARCHAR(255),      -- 휴대폰번호 AES-256-GCM 암호화값(앱 레이어에서 암호화 완료 후 전달)
     IN i_department            VARCHAR(100),      -- 부서 (선택)
     IN i_position              VARCHAR(100)       -- 직급 (선택)
 ) COMMENT '회원가입 - status=0(가입승인대기)으로 user INSERT (11_AUTH_API.md 4장)'
@@ -4524,6 +4530,7 @@ BEGIN
     -- ------------------------------------------------------------------------------------------------------------ --
     -- 명칭 : SP_USER_SIGNUP
     -- 작성 : 2026.07.19 trisakion
+    -- 수정1: 2026.12.28 trisakion — 파라미터 설명만 수정(암호화 방식 AES-256-CBC → AES-256-GCM, 동작 변경 없음).
     -- 내용 : 회원가입 처리. company_id 존재, requested_project_id(선택 — NULL이면 검증 생략)
     --        존재 및 소속 관계를 검증하고, login_id/email 중복을 확인한 뒤
     --        status=0(가입승인대기)으로 user를 생성한다.
@@ -4603,7 +4610,7 @@ CREATE PROCEDURE `SP_USER_UPDATE` (
     IN i_user_id           BIGINT UNSIGNED,  -- 수정할 사용자 ID
     IN i_user_name         VARCHAR(100),     -- 새 사용자명 (NULL이면 미변경)
     IN i_email             VARCHAR(200),     -- 새 이메일 (NULL이면 미변경)
-    IN i_phone_number_enc  VARCHAR(255),     -- 새 휴대폰번호 AES-256-CBC 암호화값 (NULL이면 미변경)
+    IN i_phone_number_enc  VARCHAR(255),     -- 새 휴대폰번호 AES-256-GCM 암호화값 (NULL이면 미변경)
     IN i_department        VARCHAR(100),     -- 새 부서 (NULL이면 미변경)
     IN i_position          VARCHAR(100),     -- 새 직급 (NULL이면 미변경)
     IN i_status            TINYINT UNSIGNED, -- 새 상태 (NULL이면 미변경)
@@ -4613,6 +4620,7 @@ BEGIN
     -- ------------------------------------------------------------------------------------------------------------ --
     -- 명칭 : SP_USER_UPDATE
     -- 작성 : 2026.07.19 trisakion
+    -- 수정1: 2026.12.28 trisakion — 파라미터 설명만 수정(암호화 방식 AES-256-CBC → AES-256-GCM, 동작 변경 없음).
     -- 내용 : company_id/requested_project_id/login_id는 이 SP의 파라미터에 아예 없다 - 수정 불가
     --        필드라 애초에 받지 않는다(14_USER_API.md 1.6 Non-Updatable Fields). 존재 확인(31003)
     --        -> email 변경 시 중복 확인(자기 자신 제외, 32001) -> COALESCE 기반 조건부 UPDATE

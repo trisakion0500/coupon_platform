@@ -7,7 +7,7 @@ CREATE PROCEDURE `SP_USER_SIGNUP` (
     IN i_password_hash         VARCHAR(255),      -- bcrypt 해시(앱 레이어에서 해시 완료 후 전달)
     IN i_user_name             VARCHAR(100),      -- 사용자명
     IN i_email                 VARCHAR(200),      -- 이메일
-    IN i_phone_number_enc      VARCHAR(255),      -- 휴대폰번호 AES-256-CBC 암호화값(앱 레이어에서 암호화 완료 후 전달)
+    IN i_phone_number_enc      VARCHAR(255),      -- 휴대폰번호 AES-256-GCM 암호화값(앱 레이어에서 암호화 완료 후 전달)
     IN i_department            VARCHAR(100),      -- 부서 (선택)
     IN i_position              VARCHAR(100)       -- 직급 (선택)
 ) COMMENT '회원가입 - status=0(가입승인대기)으로 user INSERT (11_AUTH_API.md 4장)'
@@ -15,6 +15,7 @@ BEGIN
     -- ------------------------------------------------------------------------------------------------------------ --
     -- 명칭 : SP_USER_SIGNUP
     -- 작성 : 2026.07.19 trisakion
+    -- 수정1: 2026.12.28 trisakion — 파라미터 설명만 수정(암호화 방식 AES-256-CBC → AES-256-GCM, 동작 변경 없음).
     -- 내용 : 회원가입 처리. company_id 존재, requested_project_id(선택 — NULL이면 검증 생략)
     --        존재 및 소속 관계를 검증하고, login_id/email 중복을 확인한 뒤
     --        status=0(가입승인대기)으로 user를 생성한다.

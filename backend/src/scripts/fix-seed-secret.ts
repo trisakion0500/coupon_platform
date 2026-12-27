@@ -2,11 +2,14 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { ConfigService } from '@nestjs/config';
 import mysql from 'mysql2/promise';
-import { CryptoService } from '../common/crypto/crypto.service';
+import { CryptoAad, CryptoService } from '../common/crypto/crypto.service';
 import { resolveDbSsl } from '../common/database/db-ssl.util';
 
-/** 시드 프로젝트별 평문 API Secret — 실제 서비스에 쓰이지 않는 개발용 더미값. */
-const SEED_API_SECRETS: Record<string, string> = {
+/**
+ * 시드 프로젝트별 평문 API Secret — 실제 서비스에 쓰이지 않는 개발용 더미값. 64자 hex가 아니라서
+ * migrate-encryption.ts의 평문 형식 검사가 이 값들을 따로 허용한다.
+ */
+export const SEED_API_SECRETS: Record<string, string> = {
   ADMIN_PROJECT: 'dev-admin-project-api-secret-0001',
   DEV_PROJECT: 'dev-dev-project-api-secret-0002',
 };
@@ -53,16 +56,21 @@ async function main(): Promise<void> {
 
   try {
     for (const [projectCode, apiSecret] of Object.entries(SEED_API_SECRETS)) {
-      const encrypted = crypto.encrypt(apiSecret);
+      // AAD에 api_key가 들어가므로 먼저 조회한 뒤 암호화한다
       const [rows] = await pool.query<mysql.RowDataPacket[]>(
         'SELECT `api_key` FROM `project` WHERE `project_code` = ?',
         [projectCode],
       );
       const apiKey = rows[0]?.api_key as string | undefined;
+      if (!apiKey) {
+        console.log(`${projectCode}: 해당 project_code를 찾지 못함(스킵)`);
+        continue;
+      }
+      const encrypted = crypto.encrypt(apiSecret, CryptoAad.apiSecret(apiKey));
 
       const [result] = await pool.query(
-        'UPDATE `project` SET `api_secret` = ? WHERE `project_code` = ?',
-        [encrypted, projectCode],
+        'UPDATE `project` SET `api_secret` = ? WHERE `project_code` = ? AND `api_key` = ?',
+        [encrypted, projectCode, apiKey],
       );
       const affectedRows = (result as mysql.ResultSetHeader).affectedRows;
 
@@ -79,7 +87,10 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
-  console.error('fix-seed-secret 실패:', error);
-  process.exit(1);
-});
+// migrate-encryption.ts가 SEED_API_SECRETS를 import할 때 main()이 돌지 않게 한다
+if (require.main === module) {
+  main().catch((error: unknown) => {
+    console.error('fix-seed-secret 실패:', error);
+    process.exit(1);
+  });
+}
