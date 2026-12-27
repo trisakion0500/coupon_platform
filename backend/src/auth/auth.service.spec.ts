@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
 import { AuditLogService } from '../common/audit-log/audit-log.service';
-import { CryptoService } from '../common/crypto/crypto.service';
+import { CryptoAad, CryptoService } from '../common/crypto/crypto.service';
 import { SpExecutorService } from '../common/database/sp-executor.service';
 import { BusinessException } from '../common/response/business.exception';
 import { ResultCode } from '../common/response/result-code.enum';
@@ -74,7 +74,10 @@ describe('AuthService', () => {
             login_id: 'newuser',
             user_name: 'New User',
             email: 'new@example.com',
-            phone_number: cryptoService.encrypt('010-1234-5678'),
+            phone_number: cryptoService.encrypt(
+              '010-1234-5678',
+              CryptoAad.phoneNumber,
+            ),
             department: null,
             position: null,
             status: 0,
@@ -94,6 +97,19 @@ describe('AuthService', () => {
         status: 0,
       });
       expect(result).not.toHaveProperty('password_hash');
+
+      // SP에 넘긴 phone_number는 v2 암호문이고 phone_number AAD로만 풀린다
+      const spParams = spExecutor.callProcedure.mock.calls[0][1] as unknown[];
+      const phoneEnc = spParams.find(
+        (p): p is string => typeof p === 'string' && p.startsWith('v2:'),
+      );
+      expect(phoneEnc).toBeDefined();
+      expect(cryptoService.decrypt(phoneEnc!, CryptoAad.phoneNumber)).toBe(
+        '010-1234-5678',
+      );
+      expect(() =>
+        cryptoService.decrypt(phoneEnc!, CryptoAad.apiSecret('x')),
+      ).toThrow();
     });
 
     it('passes null for requested_project_id when omitted (선택 입력)', async () => {
@@ -111,7 +127,10 @@ describe('AuthService', () => {
             login_id: 'newuser2',
             user_name: 'New User',
             email: 'new2@example.com',
-            phone_number: cryptoService.encrypt('010-1234-5678'),
+            phone_number: cryptoService.encrypt(
+              '010-1234-5678',
+              CryptoAad.phoneNumber,
+            ),
             department: null,
             position: null,
             status: 0,
@@ -179,7 +198,10 @@ describe('AuthService', () => {
             password_hash: passwordHash,
             user_name: 'Super Admin',
             email: 'sa@example.com',
-            phone_number: cryptoService.encrypt('010-0000-0000'),
+            phone_number: cryptoService.encrypt(
+              '010-0000-0000',
+              CryptoAad.phoneNumber,
+            ),
             department: null,
             position: null,
             status: 1,
@@ -332,7 +354,10 @@ describe('AuthService', () => {
             password_hash: 'irrelevant-hash',
             user_name: 'Super Admin',
             email: 'sa@example.com',
-            phone_number: cryptoService.encrypt('010-0000-0000'),
+            phone_number: cryptoService.encrypt(
+              '010-0000-0000',
+              CryptoAad.phoneNumber,
+            ),
             department: null,
             position: null,
             status: 1,

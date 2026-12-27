@@ -10,6 +10,7 @@ import {
   ProjectResponseDto,
 } from '../src/project/dto/project-response.dto';
 import { failure, success } from './utils/envelope';
+import { buildS2sHeaders } from './utils/s2s';
 import { createE2eApp } from './utils/test-app';
 
 /**
@@ -261,6 +262,55 @@ describe('Project E2E (13_PROJECT_API.md)', () => {
           .send({ edit_count: 0 }) // 이미 회전했으므로 stale
           .expect(400);
         expect(failure(res).result).toBe(ResultCode.UPDATE_CONFLICT);
+      });
+
+      it('재발급 직후 새 Secret과 이전 Secret(유예기간) 둘 다로 S2S 서명이 통과한다', async () => {
+        const createRes = await request(app.getHttpServer())
+          .post('/projects')
+          .set('Authorization', `Bearer ${saAccessToken}`)
+          .send({
+            company_id: 2,
+            project_code: 'E2E_ROTATE',
+            project_name: 'E2E 재발급 서명 확인',
+          })
+          .expect(200);
+        const created = success<ProjectCreateResponseDto>(createRes).data;
+
+        const s2sUnconfirmed = (apiSecret: string) => {
+          const path = '/v1/coupons/unconfirmed';
+          const body = { game_user_id: 'e2e_rotate_player' };
+          const headers = buildS2sHeaders(
+            { apiKey: created.api_key, apiSecret },
+            'POST',
+            path,
+            '',
+            JSON.stringify(body),
+          );
+          return request(app.getHttpServer())
+            .post(path)
+            .set(headers)
+            .send(body);
+        };
+
+        const oldSecret = created.api_secret;
+        await s2sUnconfirmed(oldSecret).expect(200);
+
+        const rotateRes = await request(app.getHttpServer())
+          .post(`/projects/${created.project_id}/api-secret/rotate`)
+          .set('Authorization', `Bearer ${saAccessToken}`)
+          .send({ edit_count: created.edit_count })
+          .expect(200);
+        const newSecret =
+          success<ApiSecretRotateResponseDto>(rotateRes).data.api_secret;
+        expect(newSecret).not.toBe(oldSecret);
+
+        await s2sUnconfirmed(newSecret).expect(200);
+        await s2sUnconfirmed(oldSecret).expect(200);
+
+        const wrongRes = await s2sUnconfirmed('0'.repeat(64)).expect(401);
+        expect(failure(wrongRes).result).toBe(
+          ResultCode.S2S_SIGNATURE_MISMATCH,
+        );
       });
 
       it('존재하지 않는 ID는 PROJECT_NOT_FOUND(31002)', async () => {

@@ -26,7 +26,7 @@ function buildClient(target: { api_key: string; api_secret: string }): CouponS2s
   return new CouponS2sClient({
     baseUrl: config.couponServerBaseUrl,
     apiKey: target.api_key,
-    apiSecret: decryptProjectSecret(target.api_secret),
+    apiSecret: decryptProjectSecret(target.api_secret, target.api_key),
   });
 }
 

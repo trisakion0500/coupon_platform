@@ -1,5 +1,5 @@
 import { AuditLogService } from '../common/audit-log/audit-log.service';
-import { CryptoService } from '../common/crypto/crypto.service';
+import { CryptoAad, CryptoService } from '../common/crypto/crypto.service';
 import { SpExecutorService } from '../common/database/sp-executor.service';
 import { ResultCode } from '../common/response/result-code.enum';
 import { RoleCode } from '../common/roles/role-code.enum';
@@ -39,8 +39,10 @@ describe('UserService', () => {
   beforeEach(() => {
     spExecutor = { callProcedure: jest.fn() };
     crypto = {
-      encrypt: jest.fn((plain: string) => `enc(${plain})`),
-      decrypt: jest.fn((enc: string) => enc.replace(/^enc\(|\)$/g, '')),
+      encrypt: jest.fn<string, [string, string]>((plain) => `enc(${plain})`),
+      decrypt: jest.fn<string, [string, string]>((enc) =>
+        enc.replace(/^enc\(|\)$/g, ''),
+      ),
     };
     auditLog = { record: jest.fn() };
     sessionCache = { invalidateUser: jest.fn().mockResolvedValue(undefined) };
@@ -77,6 +79,10 @@ describe('UserService', () => {
 
       expect(result.items[0].phone_number).toBe('010-0000-0000');
       expect(result.total_count).toBe(1);
+      expect(crypto.decrypt).toHaveBeenCalledWith(
+        userRow.phone_number,
+        CryptoAad.phoneNumber,
+      );
     });
 
     it('throws PERMISSION_DENIED when the SP rejects the company scope (20001)', async () => {
@@ -210,7 +216,10 @@ describe('UserService', () => {
 
       await service.update(100, { phone_number: '010-1111-2222' }, 1);
 
-      expect(crypto.encrypt).toHaveBeenCalledWith('010-1111-2222');
+      expect(crypto.encrypt).toHaveBeenCalledWith(
+        '010-1111-2222',
+        CryptoAad.phoneNumber,
+      );
       expect(spExecutor.callProcedure).toHaveBeenCalledWith('SP_USER_UPDATE', [
         100,
         null,

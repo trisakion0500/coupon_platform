@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { AuditAction } from '../common/audit-log/audit-action.enum';
 import { AuditLogService } from '../common/audit-log/audit-log.service';
-import { CryptoService } from '../common/crypto/crypto.service';
+import { CryptoAad, CryptoService } from '../common/crypto/crypto.service';
 import { SpExecutorService } from '../common/database/sp-executor.service';
 import { BusinessException } from '../common/response/business.exception';
 import {
@@ -172,7 +172,7 @@ export class UserService {
     requesterUserId: number,
   ): Promise<UserResponse> {
     const phoneNumberEnc = dto.phone_number
-      ? this.crypto.encrypt(dto.phone_number)
+      ? this.crypto.encrypt(dto.phone_number, CryptoAad.phoneNumber)
       : null;
 
     const { result, data } = await this.spExecutor.callProcedure<
@@ -318,7 +318,10 @@ export class UserService {
       login_id: user.login_id,
       user_name: user.user_name,
       email: user.email,
-      phone_number: this.crypto.decrypt(user.phone_number),
+      phone_number: this.crypto.decrypt(
+        user.phone_number,
+        CryptoAad.phoneNumber,
+      ),
       department: user.department,
       position: user.position,
       status: user.status,

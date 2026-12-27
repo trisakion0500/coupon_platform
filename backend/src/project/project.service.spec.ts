@@ -1,5 +1,5 @@
 import { AuditLogService } from '../common/audit-log/audit-log.service';
-import { CryptoService } from '../common/crypto/crypto.service';
+import { CryptoAad, CryptoService } from '../common/crypto/crypto.service';
 import { SpExecutorService } from '../common/database/sp-executor.service';
 import { BusinessException } from '../common/response/business.exception';
 import { ResultCode } from '../common/response/result-code.enum';
@@ -37,7 +37,9 @@ describe('ProjectService', () => {
 
   beforeEach(() => {
     spExecutor = { callProcedure: jest.fn() };
-    crypto = { encrypt: jest.fn((plain: string) => `enc(${plain})`) };
+    crypto = {
+      encrypt: jest.fn<string, [string, string]>((plain) => `enc(${plain})`),
+    };
     auditLog = { record: jest.fn() };
     service = new ProjectService(
       spExecutor as unknown as SpExecutorService,
@@ -75,6 +77,24 @@ describe('ProjectService', () => {
       expect(result).toMatchObject(createdRow);
       expect(result.api_secret).toEqual(expect.any(String));
       expect(result.api_secret).toHaveLength(64);
+    });
+
+    it('encrypts the secret with an AAD built from the api_key it passes to the SP', async () => {
+      spExecutor.callProcedure.mockResolvedValueOnce({
+        result: 0,
+        data: [{ project_id: 10 }],
+      });
+
+      const result = await service.create(dto, 1);
+
+      const spParams = spExecutor.callProcedure.mock.calls[0][1] as unknown[];
+      const apiKeyPassed = spParams[4] as string;
+      expect(apiKeyPassed).toMatch(/^[0-9a-f]{64}$/);
+      expect(crypto.encrypt).toHaveBeenCalledWith(
+        result.api_secret,
+        CryptoAad.apiSecret(apiKeyPassed),
+      );
+      expect(spParams[5]).toBe(`enc(${result.api_secret})`);
     });
 
     it('throws COMPANY_NOT_FOUND on 31001', async () => {
@@ -283,16 +303,23 @@ describe('ProjectService', () => {
   });
 
   describe('rotateApiSecret', () => {
-    it('returns a fresh plaintext api_secret and secret_rotated_at', async () => {
+    const rotatedRow = {
+      project_id: 10,
+      secret_rotated_at: '2026-07-19 11:00:00',
+      edit_count: 1,
+    };
+    /** 재발급 전 api_key 조회(SP_PROJECT_GET_BY_ID) 성공 응답. */
+    const mockGetById = () =>
       spExecutor.callProcedure.mockResolvedValueOnce({
         result: 0,
-        data: [
-          {
-            project_id: 10,
-            secret_rotated_at: '2026-07-19 11:00:00',
-            edit_count: 1,
-          },
-        ],
+        data: [projectRow],
+      });
+
+    it('returns a fresh plaintext api_secret and secret_rotated_at', async () => {
+      mockGetById();
+      spExecutor.callProcedure.mockResolvedValueOnce({
+        result: 0,
+        data: [rotatedRow],
       });
 
       const result = await service.rotateApiSecret(
@@ -308,46 +335,85 @@ describe('ProjectService', () => {
       expect(result.api_secret).toHaveLength(64);
     });
 
-    it('passes edit_count through to the SP call', async () => {
+    it('looks up api_key first and encrypts the new secret with its AAD', async () => {
+      mockGetById();
       spExecutor.callProcedure.mockResolvedValueOnce({
         result: 0,
-        data: [
-          {
-            project_id: 10,
-            secret_rotated_at: '2026-07-19 11:00:00',
-            edit_count: 1,
-          },
-        ],
+        data: [rotatedRow],
+      });
+
+      const result = await service.rotateApiSecret(
+        10,
+        { edit_count: 0 },
+        developer,
+      );
+
+      expect(spExecutor.callProcedure).toHaveBeenNthCalledWith(
+        1,
+        'SP_PROJECT_GET_BY_ID',
+        [10, developer.userId],
+      );
+      expect(crypto.encrypt).toHaveBeenCalledWith(
+        result.api_secret,
+        CryptoAad.apiSecret(projectRow.api_key),
+      );
+    });
+
+    it('passes edit_count through to the SP call', async () => {
+      mockGetById();
+      spExecutor.callProcedure.mockResolvedValueOnce({
+        result: 0,
+        data: [rotatedRow],
       });
 
       await service.rotateApiSecret(10, { edit_count: 0 }, superAdmin);
 
-      expect(spExecutor.callProcedure).toHaveBeenCalledWith(
+      expect(spExecutor.callProcedure).toHaveBeenNthCalledWith(
+        2,
         'SP_PROJECT_API_SECRET_ROTATE',
         [10, 0, superAdmin.userId, expect.any(String)],
       );
     });
 
+    it('throws PROJECT_NOT_FOUND on 31002 before checking permission or rotating', async () => {
+      spExecutor.callProcedure.mockResolvedValueOnce({ result: 31002 });
+      await expect(
+        service.rotateApiSecret(999, { edit_count: 0 }, superAdmin),
+      ).rejects.toMatchObject({ resultCode: ResultCode.PROJECT_NOT_FOUND });
+      expect(spExecutor.callProcedure).toHaveBeenCalledTimes(1);
+      expect(crypto.encrypt).not.toHaveBeenCalled();
+    });
+
+    it('throws PERMISSION_DENIED on 20001 (DEVELOPER without assignment) before rotating', async () => {
+      spExecutor.callProcedure.mockResolvedValueOnce({ result: 20001 });
+      await expect(
+        service.rotateApiSecret(10, { edit_count: 0 }, developer),
+      ).rejects.toMatchObject({ resultCode: ResultCode.PERMISSION_DENIED });
+      expect(spExecutor.callProcedure).toHaveBeenCalledTimes(1);
+      expect(crypto.encrypt).not.toHaveBeenCalled();
+    });
+
     it('throws UPDATE_CONFLICT on 30005 (stale edit_count, e.g. double-submit)', async () => {
+      mockGetById();
       spExecutor.callProcedure.mockResolvedValueOnce({ result: 30005 });
       await expect(
         service.rotateApiSecret(10, { edit_count: 0 }, superAdmin),
       ).rejects.toMatchObject({ resultCode: ResultCode.UPDATE_CONFLICT });
     });
 
-    it('throws PROJECT_NOT_FOUND on 31002', async () => {
-      spExecutor.callProcedure.mockResolvedValueOnce({ result: 31002 });
-      await expect(
-        service.rotateApiSecret(999, { edit_count: 0 }, superAdmin),
-      ).rejects.toMatchObject({ resultCode: ResultCode.PROJECT_NOT_FOUND });
-    });
-
-    it('throws PERMISSION_DENIED on 20001 (DEVELOPER without assignment)', async () => {
-      spExecutor.callProcedure.mockResolvedValueOnce({ result: 20001 });
-      await expect(
-        service.rotateApiSecret(10, { edit_count: 0 }, developer),
-      ).rejects.toMatchObject({ resultCode: ResultCode.PERMISSION_DENIED });
-    });
+    it.each([
+      [31002, ResultCode.PROJECT_NOT_FOUND],
+      [20001, ResultCode.PERMISSION_DENIED],
+    ])(
+      'still maps %s from the rotate SP itself (re-checked inside the SP)',
+      async (spResult, expected) => {
+        mockGetById();
+        spExecutor.callProcedure.mockResolvedValueOnce({ result: spResult });
+        await expect(
+          service.rotateApiSecret(10, { edit_count: 0 }, superAdmin),
+        ).rejects.toMatchObject({ resultCode: expected });
+      },
+    );
   });
 
   describe('lookup', () => {

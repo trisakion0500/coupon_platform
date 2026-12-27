@@ -4,7 +4,7 @@ CREATE PROCEDURE `SP_USER_UPDATE` (
     IN i_user_id           BIGINT UNSIGNED,  -- 수정할 사용자 ID
     IN i_user_name         VARCHAR(100),     -- 새 사용자명 (NULL이면 미변경)
     IN i_email             VARCHAR(200),     -- 새 이메일 (NULL이면 미변경)
-    IN i_phone_number_enc  VARCHAR(255),     -- 새 휴대폰번호 AES-256-CBC 암호화값 (NULL이면 미변경)
+    IN i_phone_number_enc  VARCHAR(255),     -- 새 휴대폰번호 AES-256-GCM 암호화값 (NULL이면 미변경)
     IN i_department        VARCHAR(100),     -- 새 부서 (NULL이면 미변경)
     IN i_position          VARCHAR(100),     -- 새 직급 (NULL이면 미변경)
     IN i_status            TINYINT UNSIGNED, -- 새 상태 (NULL이면 미변경)
@@ -14,6 +14,7 @@ BEGIN
     -- ------------------------------------------------------------------------------------------------------------ --
     -- 명칭 : SP_USER_UPDATE
     -- 작성 : 2026.07.19 trisakion
+    -- 수정1: 2026.12.28 trisakion — 파라미터 설명만 수정(암호화 방식 AES-256-CBC → AES-256-GCM, 동작 변경 없음).
     -- 내용 : company_id/requested_project_id/login_id는 이 SP의 파라미터에 아예 없다 - 수정 불가
     --        필드라 애초에 받지 않는다(14_USER_API.md 1.6 Non-Updatable Fields). 존재 확인(31003)
     --        -> email 변경 시 중복 확인(자기 자신 제외, 32001) -> COALESCE 기반 조건부 UPDATE

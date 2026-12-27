@@ -163,9 +163,31 @@ WHERE user_id = ?
 ## 2.1 인증 방식
 
 - **HMAC-SHA256 요청 서명** 방식을 채택한다 — Secret 원문 자체는 요청에 실리지 않고, Secret으로 서명한 값만 매 요청마다 전송한다
-- `project.api_key`로 프로젝트를 식별하고, `project.api_secret`(AES-256-CBC 암호화, Base64)을 복호화해 서명 검증에 사용한다
-- Secret 저장 방식이 단방향 해시가 아니라 **가역 암호화**인 이유: 서버가 요청마다 클라이언트가 보낸 서명을 재계산해서 대조해야 하는데, 단방향 해시로는 원문을 복원할 수 없어 서명 재계산 자체가 불가능하다. `user.phone_number`와 동일한 AES-256-CBC(`ENCRYPTION_KEY`)를 재사용한다(전용 키를 별도로 두지 않음 — 이미 앱에 reversible 암호화 인프라가 있고, 별도 키 관리 비용을 늘릴 만큼 위협 모델이 다르지 않다고 판단)
+- `project.api_key`로 프로젝트를 식별하고, `project.api_secret`(AES-256-GCM 암호화, 아래 "저장 암호화 형식" 참고)을 복호화해 서명 검증에 사용한다
+- Secret 저장 방식이 단방향 해시가 아니라 **가역 암호화**인 이유: 서버가 요청마다 클라이언트가 보낸 서명을 재계산해서 대조해야 하는데, 단방향 해시로는 원문을 복원할 수 없어 서명 재계산 자체가 불가능하다. `user.phone_number`와 동일한 AES-256-GCM(`ENCRYPTION_KEY`)을 재사용한다(전용 키를 별도로 두지 않음 — 이미 앱에 reversible 암호화 인프라가 있고, 별도 키 관리 비용을 늘릴 만큼 위협 모델이 다르지 않다고 판단)
 - 평문 Secret이 API 응답에 노출되는 시점(발급/재발급 1회)은 기존과 동일하다 — 이 절의 변경은 **저장/검증 방식**에 관한 것이지, Secret 노출 정책에 관한 것이 아니다
+
+### 저장 암호화 형식 (AES-256-GCM, 2026-12-28)
+
+`project.api_secret`, `project.api_secret_prev`, `user.phone_number`는 `CryptoService`(`backend/src/common/crypto/crypto.service.ts`)가 같은 형식으로 암호화한다. 이전의 AES-256-CBC는 인증 태그가 없어, 암호문을 다른 행이나 다른 컬럼으로 옮겨 붙여도 복호화가 그대로 성공했다.
+
+- 형식: `"v2:" + Base64(IV 12바이트 + 인증 태그 16바이트 + 암호문)`. IV는 매번 랜덤이고 키는 `ENCRYPTION_KEY`를 그대로 쓴다
+- `"v2:"` 접두어가 없거나 IV+태그 길이(28바이트)보다 짧은 값은 거부한다. 서버 코드에는 CBC 폴백을 두지 않는다 — 구 암호문은 변환 스크립트(`npm run migrate-encryption`, [03_DEV_SETUP.md](./03_DEV_SETUP.md) 4.4)로만 읽는다
+- 복호화 실패 시 예외 메시지와 로그에 평문·암호문·키를 넣지 않는다
+- AAD(추가 인증 데이터)는 `CryptoAad`(같은 파일) 한 곳에서만 만든다
+
+| 컬럼 | AAD | 이유 |
+|---|---|---|
+| `user.phone_number` | `user.phone_number` (고정값) | 가입 시점에는 아직 `user_id`가 없다 |
+| `project.api_secret`, `project.api_secret_prev` | `project.api_secret:{api_key}` | `project_id`는 생성 INSERT 전에 알 수 없다. `api_key`는 앱이 먼저 만들고 이후 바뀌지 않으며 UNIQUE다. 재발급 SP가 `api_secret` 암호문을 `api_secret_prev`로 그대로 복사하므로 두 컬럼은 같은 AAD를 써야 한다 |
+
+S2S 가드는 요청 헤더의 `X-API-Key`가 아니라 `SP_PROJECT_GET_BY_API_KEY`가 돌려준 DB의 `api_key`로 AAD를 만든다 — `api_key` 컬럼 collation(`utf8mb4_0900_ai_ci`)이 대소문자를 구분하지 않아 헤더 값과 DB 값의 대소문자가 다를 수 있다. SP 결과에 `api_key`가 없으면(SP 미적용) 서명 검증을 시도하지 않고 오류로 실패한다.
+
+한계:
+
+- `phone_number`는 AAD가 고정값이라, DB 쓰기 권한이 있는 공격자가 **사용자끼리 암호문을 맞바꾸는 것**은 막지 못한다
+- 같은 프로젝트의 `api_secret`과 `api_secret_prev`는 AAD가 같아 **둘을 맞바꾸는 것**도 막지 못한다
+- `log_audit`의 `before_json`/`after_json`에 이미 쌓인 `phone_number` CBC 암호문은 변환 대상이 아니다(로그 DB이고, 복호화해 쓰는 곳이 없다)
 
 ### 왜 단순 헤더 대조(정적 Key+Secret 전송) 대신 HMAC인가
 

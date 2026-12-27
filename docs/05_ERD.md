@@ -24,7 +24,7 @@ erDiagram
         VARCHAR100  project_name
         VARCHAR1000 description             "NULL허용"
         VARCHAR64   api_key                 UK "게임서버→쿠폰서버 S2S 인증"
-        VARCHAR255  api_secret              "AES-256-CBC 암호화(Base64), HMAC 서명검증용"
+        VARCHAR255  api_secret              "AES-256-GCM 암호화(v2), HMAC 서명검증용"
         VARCHAR255  api_secret_prev         "NULL허용, 재발급 유예기간 동안만 유지"
         DATETIME    secret_rotated_at       "NULL허용"
         TINYINT     status
@@ -41,7 +41,7 @@ erDiagram
         VARCHAR255  password_hash
         VARCHAR100  user_name
         VARCHAR200  email                   UK
-        VARCHAR255  phone_number            "AES-256-CBC 암호화(Base64)"
+        VARCHAR255  phone_number            "AES-256-GCM 암호화(v2)"
         VARCHAR100  department              "NULL허용"
         VARCHAR100  position                "NULL허용"
         TINYINT     status

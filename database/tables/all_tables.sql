@@ -31,12 +31,14 @@ SET FOREIGN_KEY_CHECKS = 1;
 -- 작성 : 2026.07.11 trisakion
 -- 수정1: 2026.07.18 trisakion — api_secret_hash(단방향 SHA-256) -> api_secret(AES-256-CBC 가역 암호화)
 -- 수정2: 2026.07.21 trisakion — edit_count(낙관적 동시성 제어) 신설
+-- 수정3: 2026.12.28 trisakion — api_secret/api_secret_prev 암호화를 AES-256-GCM으로 변경("v2:" 접두어,
+--        AAD "project.api_secret:{api_key}", docs/09_AUTH_SECURITY.md 2.1). 컬럼 정의는 그대로다
 -- 내용 : 서비스 프로젝트 정보
 -- api_secret (가역 암호화, 단방향 해시 아님)
 --  S2S 인증을 HMAC-SHA256 요청 서명 방식으로 확정하면서(docs/09_AUTH_SECURITY.md 2장), 서버가
 --  서명을 검증하려면 매 요청마다 원문 Secret으로 HMAC을 재계산해야 한다 — 단방향 해시로는
 --  원문을 복원할 수 없어 이 방식 자체가 불가능하므로, phone_number(user 테이블)와 동일하게
---  AES-256-CBC(Base64, ENCRYPTION_KEY)로 가역 암호화해 저장한다. 평문이 API 응답에 노출되는
+--  AES-256-GCM(ENCRYPTION_KEY)으로 가역 암호화해 저장한다. 평문이 API 응답에 노출되는
 --  시점(발급/재발급 1회)은 기존과 동일하고, 그 외 조회 API는 여전히 평문/암호문 모두 반환하지 않는다.
 -- 낙관적 동시성 제어 (edit_count, 2026-07-21 추가, coupon_campaign과 동일 패턴)
 --  `SP_PROJECT_API_SECRET_ROTATE`가 버전 체크 없이 무조건 실행되는 걸 리뷰에서 발견 — 더블클릭이나
@@ -58,7 +60,7 @@ CREATE TABLE `project` (
   `project_name`			VARCHAR(100)			NOT NULL															COMMENT '프로젝트명',
   `description`				VARCHAR(1000)						DEFAULT NULL											COMMENT 'Project 설명',
   `api_key`					VARCHAR(64)				NOT NULL															COMMENT '서버간 호출용 API Key (게임서버 -> 쿠폰서버)',
-  `api_secret`				VARCHAR(255)			NOT NULL															COMMENT '현재 사용중인 API Secret (AES-256-CBC 암호화(Base64)) — HMAC 서명 검증 시 복호화해서 사용',
+  `api_secret`				VARCHAR(255)			NOT NULL															COMMENT '현재 사용중인 API Secret (AES-256-GCM 암호화, "v2:"+Base64) — HMAC 서명 검증 시 복호화해서 사용',
   `api_secret_prev`		VARCHAR(255)						DEFAULT NULL											COMMENT '직전 API Secret 암호화값 (재발급 후 유예기간 동안만 유지, 유예기간 경과 시 배치로 NULL 처리)',
   `secret_rotated_at`		DATETIME							DEFAULT NULL											COMMENT '마지막 Secret 재발급 시각 (NULL이면 최초 발급 후 미변경)',
   `status`					TINYINT		UNSIGNED	NOT NULL	DEFAULT 1												COMMENT '상태 (1:사용, 0:중지)',
@@ -72,9 +74,10 @@ CREATE TABLE `project` (
   KEY `ix_status` (`status`),
   CONSTRAINT `fk_project_company_id` FOREIGN KEY (`company_id`) REFERENCES `company` (`company_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='서비스 프로젝트 정보';
--- api_secret 시드값은 개발 환경용 플레이스홀더(AES-256-CBC(Base64) 형식만 흉내낸 값)다.
+-- api_secret 시드값은 개발 환경용 플레이스홀더(Base64처럼 보이는 값일 뿐 "v2:" 접두어가 없다)다.
 -- 실제 ENCRYPTION_KEY로 암호화된 값이 아니므로 로컬에서 실제 서명 검증까지 확인하려면
--- 프로젝트 생성/Secret 재발급 API로 다시 발급받아야 한다.
+-- `npm run fix-seed-secret`(backend, 시드만 있는 새 DB용)을 실행하거나 프로젝트 생성/Secret 재발급
+-- API로 다시 발급받아야 한다.
 INSERT INTO `project` (`project_id`, `company_id`, `project_code`, `project_name`, `description`, `api_key`, `api_secret`, `status`, `created_at`, `updated_at`, `edit_count`)
 VALUES
 (1, 1, 'ADMIN_PROJECT', 'Administrator Company Default Project', NULL, 'dev-admin-project-api-key', 'U2FsdGVkX18k7f3qz9pQwK2vXeYtBjE1oNc5rM8hZdA=', 1, '1970-01-01 00:00:00', '1970-01-01 00:00:00', 0),
@@ -115,6 +118,8 @@ SET FOREIGN_KEY_CHECKS = 1;
 -- ------------------------------------------------------------------------------------------------------------ --
 -- 명칭 : user
 -- 작성 : 2026.07.15 trisakion
+-- 수정1: 2026.12.28 trisakion — phone_number 암호화를 AES-256-GCM으로 변경("v2:" 접두어, AAD "user.phone_number",
+--        docs/09_AUTH_SECURITY.md 2.1). 컬럼 정의는 그대로다
 -- 내용 : 플랫폼 사용자 계정 (회사 소속 사용자)
 -- ------------------------------------------------------------------------------------------------------------ --
 SET FOREIGN_KEY_CHECKS = 0;
@@ -127,7 +132,7 @@ CREATE TABLE `user` (
   `password_hash`			VARCHAR(255)			NOT NULL															COMMENT '비밀번호 해시',
   `user_name`				VARCHAR(100)			NOT NULL															COMMENT '사용자명',
   `email`					VARCHAR(200)			NOT NULL															COMMENT '이메일 (알림/연락용)',
-  `phone_number`			VARCHAR(255)			NOT NULL															COMMENT '휴대폰 번호(AES-256-CBC 암호화(Base64))',
+  `phone_number`			VARCHAR(255)			NOT NULL															COMMENT '휴대폰 번호(AES-256-GCM 암호화, "v2:"+Base64)',
   `department`				VARCHAR(100)																				COMMENT '부서',
   `position`				VARCHAR(100)																				COMMENT '직급',
   `status`					TINYINT		UNSIGNED	NOT NULL	DEFAULT 0												COMMENT '상태 (0:가입승인대기, 1:가입승인, 2: 가입반려, 3: 사용중지)',
@@ -144,7 +149,7 @@ CREATE TABLE `user` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='플랫폼 사용자 계정';
 -- phone_number 시드값은 project.sql의 api_secret과 동일한 개발용 플레이스홀더다(실제 ENCRYPTION_KEY로
 -- 암호화된 값이 아님) — ENCRYPTION_KEY는 환경마다 달라 이 DDL에 특정 키로 암호화한 값을 고정 커밋할 수
--- 없다. 이 DDL 적용 후 `npm run fix-seed-phone`(backend, 2026-07-19 추가)을 실행하면 로컬 .env의
+-- 없다. 이 DDL 적용 후 `npm run fix-seed-phone`(backend, 2026-07-19 추가, 시드만 있는 새 DB용)을 실행하면 로컬 .env의
 -- ENCRYPTION_KEY로 sa/dev/mgr/op phone_number를 실제 복호화 가능한 값으로 갱신한다(GET /auth/me 등
 -- 복호화 경로 테스트 시 필요).
 INSERT INTO `user` (`user_id`, `company_id`, `requested_project_id`, `login_id`, `password_hash`, `user_name`, `email`, `phone_number`, `department`, `position`, `status`, `created_at`, `updated_at`)
