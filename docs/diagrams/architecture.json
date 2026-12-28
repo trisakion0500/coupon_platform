@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/trisakion0500/coupon_platform.git",
       "provider": "github",
-      "revision": "0bc3cb925f2b28c30d5aa9ea050ae34b0b8278da"
+      "revision": "f9609107daf612f80900fe0f10a66a7110656304"
     },
     "subtitle": "시스템 구성 — 관리 콘솔(JWT)과 게임서버(S2S HMAC) 두 입구, 메인·로그 DB 물리 분리"
   },
@@ -86,8 +86,8 @@
         },
         {
           "path": "backend/src/common/s2s-auth/s2s-auth.guard.ts",
-          "line": 210,
-          "end_line": 233,
+          "line": 223,
+          "end_line": 246,
           "label": "nonce SET NX·DB 폴백"
         },
         {
@@ -182,8 +182,8 @@
         },
         {
           "path": "backend/src/common/s2s-auth/s2s-auth.guard.ts",
-          "line": 145,
-          "end_line": 150,
+          "line": 147,
+          "end_line": 152,
           "label": "API Key 조회 SP"
         }
       ]
@@ -321,9 +321,10 @@
       "dot": "emerald",
       "title": "데이터 접근과 로그 분리",
       "items": [
-        "모든 DB 접근은 Stored Procedure만 호출(mysql2, ORM·직접 SQL 없음)",
+        "서버의 모든 DB 접근은 Stored Procedure만 호출(mysql2, ORM·직접 SQL 없음)",
         "DB 접속은 항상 TLS, 루프백이 아닌 DB는 CA로 서버 인증서 검증",
-        "로그 DB는 물리적으로 분리된 별도 풀, 적재 실패를 삼켜 메인 트랜잭션에 영향 없음"
+        "로그 DB는 물리적으로 분리된 별도 풀, 적재 실패를 삼켜 메인 트랜잭션에 영향 없음",
+        "S2S Secret과 전화번호는 AES-256-GCM으로 암호화해 저장"
       ]
     },
     {
@@ -331,7 +332,7 @@
       "title": "스케일아웃과 보조 도구",
       "items": [
         "크론 배치는 API 프로세스 안에서 돌고 MySQL GET_LOCK으로 레플리카 중 하나만 실행",
-        "보조 CLI: backend/src/scripts(fix-seed-phone, fix-seed-secret)",
+        "보조 CLI: backend/src/scripts(fix-seed-phone, fix-seed-secret, migrate-encryption)",
         "test_game_server는 검증용 SPTG_ SP로 메인 DB를 직접 조회해 시나리오 대상을 고름"
       ]
     }
