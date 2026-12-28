@@ -60,7 +60,6 @@
     "@types/jsonwebtoken": "9.0.10",
     "@types/ms": "2.1.0",
     "@types/node": "24.19.5",
-    "@types/node-cron": "4.6.0",
     "@types/supertest": "7.2.1",
     "eslint": "9.39.5",
     "eslint-config-prettier": "10.2.0",
