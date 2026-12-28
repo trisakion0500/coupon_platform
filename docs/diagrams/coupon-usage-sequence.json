@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/trisakion0500/coupon_platform.git",
       "provider": "github",
-      "revision": "0bc3cb925f2b28c30d5aa9ea050ae34b0b8278da"
+      "revision": "f9609107daf612f80900fe0f10a66a7110656304"
     },
     "subtitle": "쿠폰 사용 reserve/confirm — S2S 인증부터 지급 결과 기록까지"
   },
@@ -36,14 +36,14 @@
       "sources": [
         {
           "path": "backend/src/common/s2s-auth/s2s-auth.guard.ts",
-          "line": 76,
-          "end_line": 100,
+          "line": 78,
+          "end_line": 102,
           "label": "인증 단계 순서"
         },
         {
           "path": "backend/src/common/s2s-auth/s2s-auth.guard.ts",
-          "line": 210,
-          "end_line": 245,
+          "line": 223,
+          "end_line": 258,
           "label": "nonce Redis·DB 폴백"
         }
       ]
@@ -128,8 +128,8 @@
         },
         {
           "path": "backend/src/common/s2s-auth/s2s-auth.guard.ts",
-          "line": 145,
-          "end_line": 155,
+          "line": 147,
+          "end_line": 157,
           "label": "API Key 조회"
         }
       ]
