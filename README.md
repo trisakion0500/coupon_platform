@@ -13,14 +13,33 @@
 멀티테넌트 쿠폰 발급/사용 플랫폼 — 여러 게임사가 하나의 서버를 공유해 쿠폰을 발급·검증한다.
 
 - **핵심 기술**: Node.js 22 + NestJS + TypeScript · MySQL 8.4(Stored Procedure 전용) · Redis(ioredis) · React 18 + Vite + Ant Design
-- **정량 성과**: 테이블 13개, 업무 API 엔드포인트 48개(health·config/public 제외), E2E 테스트 186개·단위 테스트 418개 CI 통과(2026-12-28 기준)
+- **정량 성과**: 테이블 13개, 업무 API 엔드포인트 48개(health·config/public 제외), E2E 테스트 186개·단위 테스트 427개 CI 통과(2026-12-29 기준)
 - **기술적 강조점**: S2S HMAC-SHA256 서명 인증(리플레이 방지) · reserve/confirm 즉시확정 멱등 모델 · DB 락 기반 동시성 제어(오버셀 방지)
+
+---
+
+## Docker로 바로 실행하기
+
+레포를 받지 않아도 Docker만 있으면 `compose.yaml` 하나로 관리 화면까지 띄울 수 있다(MySQL·Redis·백엔드·프론트엔드).
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/trisakion0500/coupon_platform/main/compose.yaml
+docker compose up -d
+```
+
+- 접속: http://localhost:8080 (처음에는 DB 초기화 때문에 1분쯤 걸릴 수 있다)
+- 시드 계정: `sa` / `1234` (그 밖에 `dev`·`mgr`·`op`, 비밀번호 같음)
+- 끄기: `docker compose down` (데이터는 남는다)
+- 데이터까지 지우기: `docker compose down -v`
+
+기본 키와 시드 계정은 공개된 체험용 값이다. 내 PC(127.0.0.1)에서만 쓰고 외부에 열지 않는다. 자세한 내용은 [`docs/03_DEV_SETUP.md`](docs/03_DEV_SETUP.md) 4.5 참고.
 
 ---
 
 ## 목차
 
 - [요약](#요약)
+- [Docker로 바로 실행하기](#docker로-바로-실행하기)
 - [왜 만들었나](#왜-만들었나)
 - [핵심 아이디어](#핵심-아이디어)
 - [기술적 도전과 해결](#기술적-도전과-해결)
@@ -215,6 +234,9 @@ coupon_platform/
 │   ├── tables/         # 로그 DB DDL(메인 DB와 물리 분리)
 │   └── procedures/     # 로그 DB 전용 Stored Procedure
 ├── test_game_server/   # S2S 연동 검증용 독립 테스트 클라이언트(backend/frontend와 완전 분리)
+├── docker/             # DB 이미지(docker/db)와 compose 동작 확인 스크립트
+├── compose.yaml        # 체험용 실행(mysql·redis·seed·backend·frontend)
+├── compose.build.yaml  # 로컬 코드로 이미지를 빌드해 띄울 때 덧붙이는 파일
 └── docs/                # 설계 문서
 ```
 
@@ -241,11 +263,15 @@ coupon_platform/
 - ✅ Backend 전체 구현 완료 — Auth/Company/Project/User/Campaign/CouponUsage API(업무 엔드포인트 48개, health·config/public 제외), Redis 3단계 도입(세션 캐시/nonce 재전송 방지/유저 단위 rate limit), S2S 인증 뒤 3단계 레이트리밋(프로젝트·회사·유저 단위, 뒤 단계 거부 시 앞 단계 토큰 반환), 레이트리밋 초과 이력 로깅+조회 화면, 스케일아웃 대응(그레이스풀 셧다운/크론 리더선출/캠페인 자동만료), Swagger 문서화(요청/응답 스키마)
 - ✅ Frontend 전체 구현 완료 — 로그인/회원가입/관리메뉴(회사·프로젝트·사용자·감사로그·레이트리밋로그)/캠페인 목록·등록·상세/쿠폰 사용 로그까지 화면 목록 전체 실제 백엔드 연동, 다국어(ko/en), 라우트별 코드 스플리팅
 - ✅ 로컬 개발 환경 설정 문서화 완료
-- ✅ GitHub Actions CI(`.github/workflows/ci.yml`) — PR과 main push마다 빌드와 테스트 실행. 2026-12-28 CI 실행 기준 테스트 수:
-  - backend 단위 테스트 418개
+- ✅ GitHub Actions CI(`.github/workflows/ci.yml`) — PR과 main push마다 빌드와 테스트 실행. 2026-12-29 CI 실행 기준 테스트 수:
+  - backend 단위 테스트 427개
   - backend E2E 186개(그중 DB TLS 접속 1개는 테스트용 MySQL 계정을 만들고, 암호화 변환 스크립트 9개는 전용 스키마를 만들었다 지우므로 CI에서만 실행, MySQL 8.4.9 빈 DB에 레포 SQL로 스키마 생성, Redis 끔/켬 두 경우 각각 실행)
   - 제외: frontend·test_game_server는 테스트가 없어 설치·빌드(타입 검사)만 실행, lint는 CI에서 실행하지 않음
-  - backend Docker 이미지: 테스트 통과 뒤 이미지를 빌드해 컨테이너로 띄우고, 시드 계정 로그인과 이미지 검사(.env 없음, root 아님, 로그 파일 생성), 정상 종료를 확인. `v0.0.0` 형식 버전 태그를 푸시했을 때만 GHCR(`ghcr.io/trisakion0500/coupon_platform-backend`)에 업로드([`docs/03_DEV_SETUP.md`](docs/03_DEV_SETUP.md) 4.5)
+  - Docker 이미지 3종(backend·frontend·db): 테스트 통과 뒤 이미지를 빌드해 `compose.yaml` 그대로 띄우고 확인한다.
+    - 화면 응답, 시드 계정 로그인, 시드 암호화(`/auth/me`), nginx를 거친 S2S 서명 호출
+    - 이미지 검사(단일 매니페스트, .env 없음, root 아님), 로그 파일 생성, 열린 포트(127.0.0.1:8080 하나)
+    - backend 정상 종료, 볼륨을 유지한 재기동
+    - `v0.0.0` 형식 버전 태그를 푸시했을 때만 GHCR(`ghcr.io/trisakion0500/coupon_platform-{backend,frontend,db}`)에 업로드([`docs/03_DEV_SETUP.md`](docs/03_DEV_SETUP.md) 4.5)
 
 세부 구현 내역은 [`docs/03_DEV_SETUP.md`](docs/03_DEV_SETUP.md), Redis/레이트리밋 설계 근거는 [`docs/09_AUTH_SECURITY.md`](docs/09_AUTH_SECURITY.md) 참고.
 

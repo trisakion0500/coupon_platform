@@ -1,0 +1,8 @@
+# DB 이미지에 필요한 파일만 통과시킨다(레포 루트 컨텍스트).
+*
+!database/tables/all_tables.sql
+!database/functions/all_functions.sql
+!database/procedures/all_procedures.sql
+!database_log/tables/all_log_tables.sql
+!database_log/procedures/all_procedures_log.sql
+!docker/db/initdb/10-coupon-init.sh
