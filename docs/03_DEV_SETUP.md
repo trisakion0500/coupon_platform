@@ -288,31 +288,60 @@ npm run start:dev
 
 되돌리기: 1번 백업을 복원하고 이전 코드로 띄운다(이전 코드는 v2 형식을 읽지 못한다).
 
-## 4.5 Docker 이미지
+## 4.5 Docker 이미지와 docker compose
 
-백엔드만 이미지로 만든다(`backend/Dockerfile`, 빌드·실행 2단계, `node:22.15.0-bookworm-slim`, node 사용자로 실행). 프론트엔드와 MySQL·Redis를 함께 docker compose로 띄우는 것은 다음 단계 예정이다.
+이미지는 3개다. 셋 다 레포의 코드와 SQL로 만들고, 비밀 값은 넣지 않는다.
 
-빌드(`backend` 폴더에서):
+| 이미지 | Dockerfile | 내용 |
+| --- | --- | --- |
+| `ghcr.io/trisakion0500/coupon_platform-backend` | `backend/Dockerfile` | NestJS 서버(빌드·실행 2단계, `node:22.15.0-bookworm-slim`, node 사용자). 시드 암호화 스크립트(`dist/scripts`)도 들어 있다 |
+| `ghcr.io/trisakion0500/coupon_platform-frontend` | `frontend/Dockerfile` | 관리 화면 정적 파일 + nginx(`nginx-unprivileged`, 8080, root 아님). `/api/`는 `/api`를 떼고, `/v1/`(S2S, 경로가 서명 대상)은 경로 그대로 백엔드로 넘긴다 |
+| `ghcr.io/trisakion0500/coupon_platform-db` | `docker/db/Dockerfile`(컨텍스트: 레포 루트) | `mysql:8.4.9` + 레포 SQL 5개. 새 볼륨으로 처음 뜰 때만 DB 2개 생성·권한 부여·SQL 적재·CA 인증서 내보내기를 한다 |
+
+### 4.5.1 docker compose로 실행
+
+레포 루트의 `compose.yaml`이 mysql, redis, seed(시드 계정 전화번호·시드 프로젝트 Secret을 현재 `ENCRYPTION_KEY`로 암호화하고 끝남), backend, frontend를 띄운다. 밖으로 여는 포트는 `127.0.0.1:8080`(frontend) 하나뿐이다.
 
 ```bash
-docker build -t coupon_platform-backend:local .
+docker compose up -d                          # GHCR 이미지(latest)로 실행 → http://localhost:8080 (sa / 1234)
+COUPON_VERSION=v0.2.0 docker compose up -d    # 특정 버전으로 실행
+COUPON_PORT=18080 docker compose up -d        # 다른 포트로 실행
+docker compose down                           # 끄기(데이터 유지)
+docker compose down -v                        # 데이터까지 지우기
 ```
 
-- **이미지 이름**: `ghcr.io/trisakion0500/coupon_platform-backend`
+로컬 코드로 세 이미지를 직접 빌드해서 띄우려면(레포 루트에서):
+
+```bash
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+```
+
+주의할 점:
+
+- **기본 키와 시드 계정은 공개된 체험용이다.** `DB_PASSWORD`/`JWT_SECRET`/`ENCRYPTION_KEY` 기본값과 시드 계정(`sa`/`dev`/`mgr`/`op`, 비밀번호 `1234`)은 공개돼 있으므로 내 PC에서만 쓰고 외부에 열지 않는다. 값을 바꾸려면 같은 이름의 환경변수(또는 `compose.yaml` 옆 `.env`)로 넣는다.
+- **한 번 띄운 뒤 `ENCRYPTION_KEY`나 `DB_PASSWORD`를 바꾸면** 기존 암호문을 못 읽거나 DB에 접속하지 못한다(DB 계정 비밀번호는 첫 초기화 때 정해진다). `docker compose down -v`로 지우고 새로 띄운다.
+- **DB 이미지의 테이블·SP는 새 볼륨에만 적용된다.** 새 버전에서 테이블이나 SP가 바뀌어도 기존 볼륨에는 자동으로 반영되지 않는다. 데이터를 지워도 되면 `down -v` 후 새로 띄우고, 아니면 바뀐 SQL을 직접 적용한다.
+- seed는 `--only-placeholder`로 실행돼 "v2:"로 시작하지 않는 값만 바꾼다. 다시 띄울 때는 "이미 처리됨"을 남기고 끝나며, 화면에서 바꾼 전화번호나 재발급한 Secret은 덮어쓰지 않는다.
+- mysql·seed·backend의 `TZ`는 모두 `Asia/Seoul`이다. 세션 만료 시각을 Node에서 계산해 DB에 넣으므로 서로 다르면 어긋난다.
+- 백엔드 파일 로그는 `backend-logs` 볼륨(`/app/logs`)에 남고, 콘솔 로그는 `docker compose logs backend`로 본다.
+
+### 4.5.2 이미지 단독 실행
+
+- 이미지에는 `.env`와 비밀 값이 들어 있지 않다. 4.2의 환경변수를 실행할 때 `-e`나 `--env-file`로 넣는다.
+- DB가 루프백(`localhost`/`127.0.0.1`/`::1`)이 아니면 `DB_SSL_CA`와 `LOG_DB_SSL_CA`(CA 인증서 경로)가 없을 때 기동하지 않는다. CA 파일은 컨테이너에 마운트해서 그 경로를 넣는다(compose에서는 DB 이미지가 내보낸 `/certs/ca.pem`을 쓴다).
+- 볼륨 없이 띄우면 파일 로그(`/app/logs`)는 컨테이너를 지울 때 함께 사라진다. 콘솔 로그는 `docker logs <컨테이너>`로 본다.
+
+### 4.5.3 태그와 업로드
+
 - **태그**: 버전(`v0.0.0`)과 커밋 SHA 전체. `latest`는 그 버전이 저장소의 버전 태그 중 가장 높을 때만 붙는다.
-- **업로드**: CI는 PR과 main push마다 이미지를 빌드해 기동·로그인을 확인하지만, GHCR 업로드는 `v0.0.0` 형식 태그를 푸시했을 때만 한다. 태그 커밋은 main에 포함돼 있어야 하고, 같은 버전이 이미 있으면 덮어쓰지 않고 실패한다.
+- **CI 확인**: PR과 main push마다 세 이미지를 빌드하고 `compose.yaml` 그대로 띄워 화면·로그인·시드 암호화·nginx를 거친 S2S 서명·재기동을 확인한다(`docker/compose-smoke-test.mjs`).
+- **업로드**: GHCR 업로드는 `v0.0.0` 형식 태그를 푸시했을 때만 한다. 태그 커밋은 main에 포함돼 있어야 한다. 이미지마다 같은 버전이 있는지 먼저 보고, 있는 이미지는 건너뛰며 셋 다 있으면 실패한다.
 
 ```bash
 git checkout main && git pull
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
-
-실행할 때 주의할 점:
-
-- 이미지에는 `.env`와 비밀 값이 들어 있지 않다. 4.2의 환경변수를 실행할 때 `-e`나 `--env-file`로 넣는다.
-- DB가 루프백(`localhost`/`127.0.0.1`/`::1`)이 아니면 `DB_SSL_CA`와 `LOG_DB_SSL_CA`(CA 인증서 경로)가 없을 때 기동하지 않는다. CA 파일은 컨테이너에 마운트해서 그 경로를 넣는다.
-- 파일 로그는 컨테이너 안 `/app/logs`에 쌓이므로 컨테이너를 지우면 함께 사라진다. 콘솔 로그는 `docker logs <컨테이너>`로 본다.
 
 ---
 
