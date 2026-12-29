@@ -1,0 +1,10 @@
+node_modules
+dist
+logs
+coverage
+test
+.git
+.env
+.env.*
+**/.env
+**/.env.*
