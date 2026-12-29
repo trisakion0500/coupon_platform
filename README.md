@@ -27,6 +27,8 @@ curl -fsSLO https://raw.githubusercontent.com/trisakion0500/coupon_platform/main
 docker compose up -d
 ```
 
+Windows PowerShell에서는 `curl`이 `Invoke-WebRequest`의 별칭이라 위 명령이 실패한다. `curl` 대신 `curl.exe`를 쓴다.
+
 - 접속: http://localhost:8080 (처음에는 DB 초기화 때문에 1분쯤 걸릴 수 있다)
 - 시드 계정: `sa` / `1234` (그 밖에 `dev`·`mgr`·`op`, 비밀번호 같음)
 - 끄기: `docker compose down` (데이터는 남는다)

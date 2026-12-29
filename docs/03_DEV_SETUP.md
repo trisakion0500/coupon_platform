@@ -229,6 +229,10 @@ npm run fix-seed-phone
 로컬 `.env`의 `ENCRYPTION_KEY`로 sa/dev/mgr/op의 `phone_number`를 실제 복호화 가능한 값
 (`010-0000-0001`~`010-0000-0004`)으로 재암호화한다.
 
+`DB_HOST` 환경변수가 있으면 접속 정보와 `ENCRYPTION_KEY`를 모두 환경변수에서 읽고, 없을 때만
+`backend/.env`를 읽는다(`backend/src/scripts/seed-script.util.ts`, 4.2.2도 같다). "v2:"로 시작하지 않는
+값만 바꾸는 `--only-placeholder` 옵션은 4.5.1 참고.
+
 > 시드만 있는 새 DB용이다. 이미 쓰던 DB에서 실행하면 시드 계정의 휴대폰번호를 위 더미값으로 덮어쓴다.
 > 기존 DB의 암호화 형식을 바꾸는 것은 4.4를 따른다.
 
@@ -245,6 +249,8 @@ npm run fix-seed-secret
 로컬 `.env`의 `ENCRYPTION_KEY`로 두 프로젝트의 `api_secret`을 실제 복호화 가능한 값으로
 재암호화하고, 콘솔에 평문 `api_key`/`api_secret` 쌍을 출력한다 — 매번 관리 콘솔로 새 프로젝트를
 만들지 않고도 시드 프로젝트로 바로 S2S 테스트(`test_game_server` 등)를 할 수 있다.
+
+접속 정보와 `ENCRYPTION_KEY`를 읽는 방식, `--only-placeholder` 옵션은 4.2.1과 같다.
 
 > 시드만 있는 새 DB용이다. 이미 쓰던 DB에서 실행하면 시드 프로젝트의 Secret을 위 더미값으로 덮어써,
 > 그 Secret으로 서명하던 게임서버가 바로 실패한다. 기존 DB의 암호화 형식을 바꾸는 것은 4.4를 따른다.
@@ -310,6 +316,16 @@ docker compose down                           # 끄기(데이터 유지)
 docker compose down -v                        # 데이터까지 지우기
 ```
 
+새 버전 이미지를 받으려면 `docker compose pull`을 먼저 실행한다. 이미 받은 `latest`가 있으면 `up`만으로는 새로 받지 않는다.
+
+위 `VAR=값 명령` 형식은 bash 문법이다. PowerShell에서는 환경변수를 먼저 넣고 실행한다.
+
+```powershell
+$env:COUPON_PORT="18080"
+docker compose up -d
+Remove-Item Env:COUPON_PORT    # $env: 값은 그 PowerShell 창에 계속 남으므로 다 쓰면 지운다
+```
+
 로컬 코드로 세 이미지를 직접 빌드해서 띄우려면(레포 루트에서):
 
 ```bash
@@ -337,10 +353,13 @@ docker compose -f compose.yaml -f compose.build.yaml up -d --build
 - **CI 확인**: PR과 main push마다 세 이미지를 빌드하고 `compose.yaml` 그대로 띄워 화면·로그인·시드 암호화·nginx를 거친 S2S 서명·재기동을 확인한다(`docker/compose-smoke-test.mjs`).
 - **업로드**: GHCR 업로드는 `v0.0.0` 형식 태그를 푸시했을 때만 한다. 태그 커밋은 main에 포함돼 있어야 한다. 이미지마다 같은 버전이 있는지 먼저 보고, 있는 이미지는 건너뛰며 셋 다 있으면 실패한다.
 
+`v0.0.0` 자리에 새 버전을 넣는다(아래는 `v0.3.0` 예시).
+
 ```bash
-git checkout main && git pull
-git tag v0.2.0
-git push origin v0.2.0
+git checkout main
+git pull
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 ---
@@ -414,7 +433,7 @@ VS Code 에디터의 `test/` 파일 타입체크에는 영향을 주지 않는�
 `.env.test`는 `.env`와 마찬가지로 gitignore 대상이라 각자 로컬에서만 관리한다.
 
 현재 8개 도메인(auth/company/project/user·user_role/campaign(+코드발급)/coupon-usage(S2S)/
-coupon-use-log/log-audit) 176개 테스트로 `docs/09~18`에 문서화된 API 전체를 커버한다. 새 API를
+coupon-use-log/log-audit) 176개 테스트로 `docs/09~20`에 문서화된 API 전체를 커버한다. 새 API를
 추가하면 해당 도메인 스펙 파일에 케이스를 이어 붙이고, 새 도메인이면 위 유틸을 재사용해
 `test/<domain>.e2e-spec.ts`를 신설한다.
 
@@ -443,7 +462,7 @@ TLS로는 성공하는지)는 테스트용 MySQL 계정을 만들고 지우므�
 
 # 6. 프론트엔드
 
-구조 스캐폴딩 + 로그인/내 계정 화면까지 구현 완료(나머지 화면은 stub, `README.md` "현재 상태" 참고).
+화면 목록 전체 구현 완료(실제 백엔드 연동, `README.md` "현재 상태" 참고).
 
 ## 6.1 패키지 설치
 
