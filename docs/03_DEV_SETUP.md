@@ -288,6 +288,32 @@ npm run start:dev
 
 되돌리기: 1번 백업을 복원하고 이전 코드로 띄운다(이전 코드는 v2 형식을 읽지 못한다).
 
+## 4.5 Docker 이미지
+
+백엔드만 이미지로 만든다(`backend/Dockerfile`, 빌드·실행 2단계, `node:22.15.0-bookworm-slim`, node 사용자로 실행). 프론트엔드와 MySQL·Redis를 함께 docker compose로 띄우는 것은 다음 단계 예정이다.
+
+빌드(`backend` 폴더에서):
+
+```bash
+docker build -t coupon_platform-backend:local .
+```
+
+- **이미지 이름**: `ghcr.io/trisakion0500/coupon_platform-backend`
+- **태그**: 버전(`v0.0.0`)과 커밋 SHA 전체. `latest`는 그 버전이 저장소의 버전 태그 중 가장 높을 때만 붙는다.
+- **업로드**: CI는 PR과 main push마다 이미지를 빌드해 기동·로그인을 확인하지만, GHCR 업로드는 `v0.0.0` 형식 태그를 푸시했을 때만 한다. 태그 커밋은 main에 포함돼 있어야 하고, 같은 버전이 이미 있으면 덮어쓰지 않고 실패한다.
+
+```bash
+git checkout main && git pull
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+실행할 때 주의할 점:
+
+- 이미지에는 `.env`와 비밀 값이 들어 있지 않다. 4.2의 환경변수를 실행할 때 `-e`나 `--env-file`로 넣는다.
+- DB가 루프백(`localhost`/`127.0.0.1`/`::1`)이 아니면 `DB_SSL_CA`와 `LOG_DB_SSL_CA`(CA 인증서 경로)가 없을 때 기동하지 않는다. CA 파일은 컨테이너에 마운트해서 그 경로를 넣는다.
+- 파일 로그는 컨테이너 안 `/app/logs`에 쌓이므로 컨테이너를 지우면 함께 사라진다. 콘솔 로그는 `docker logs <컨테이너>`로 본다.
+
 ---
 
 # 5. 코드 스타일

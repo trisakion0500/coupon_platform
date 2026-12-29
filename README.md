@@ -245,6 +245,7 @@ coupon_platform/
   - backend 단위 테스트 418개
   - backend E2E 186개(그중 DB TLS 접속 1개는 테스트용 MySQL 계정을 만들고, 암호화 변환 스크립트 9개는 전용 스키마를 만들었다 지우므로 CI에서만 실행, MySQL 8.4.9 빈 DB에 레포 SQL로 스키마 생성, Redis 끔/켬 두 경우 각각 실행)
   - 제외: frontend·test_game_server는 테스트가 없어 설치·빌드(타입 검사)만 실행, lint는 CI에서 실행하지 않음
+  - backend Docker 이미지: 테스트 통과 뒤 이미지를 빌드해 컨테이너로 띄우고, 시드 계정 로그인과 이미지 검사(.env 없음, root 아님, 로그 파일 생성), 정상 종료를 확인. `v0.0.0` 형식 버전 태그를 푸시했을 때만 GHCR(`ghcr.io/trisakion0500/coupon_platform-backend`)에 업로드([`docs/03_DEV_SETUP.md`](docs/03_DEV_SETUP.md) 4.5)
 
 세부 구현 내역은 [`docs/03_DEV_SETUP.md`](docs/03_DEV_SETUP.md), Redis/레이트리밋 설계 근거는 [`docs/09_AUTH_SECURITY.md`](docs/09_AUTH_SECURITY.md) 참고.
 
