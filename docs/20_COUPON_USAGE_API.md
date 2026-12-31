@@ -77,11 +77,12 @@ S2S (1.2 참고)
 4. `UPDATE coupon_campaign SET used_qty=used_qty+1 WHERE used_qty<usable_qty AND status=2 AND NOW() BETWEEN campaign_start AND campaign_end` 조건부 갱신 0건 → 33002 (트랜잭션 롤백으로 3번의 코드 잠금도 함께 해제)
 5. `SELECT COUNT(*) FROM coupon_code_usage WHERE coupon_campaign_id=? AND game_user_id=? FOR UPDATE` 확인 후 `use_limit_per_user` 초과 → 33003 (트랜잭션 롤백)
 6. `coupon_code_usage` 행 생성(소모 확정) → 200 OK
+7. **동시 재시도 수렴**(`use_limit_per_user=1`일 때만): 3~5번이 33001/33002/33003으로 끝나면 트랜잭션을 롤백한 뒤 2번과 같은 조회를 한 번 더 한다. 같은 요청이 동시에 도착해 먼저 처리된 기록이 있으면 그 행으로 200 OK(2번과 같은 응답), 없으면 원래 오류 그대로다(다른 유저가 먼저 쓴 RANDOM 코드는 33001, 같은 캠페인의 다른 코드로 한도를 채운 유저는 33003). [08_COUPON_USAGE_SCENARIO.md](./08_COUPON_USAGE_SCENARIO.md) 2.2 참고
 
 ### Business Rules
 
 - reserve 성공 = 즉시 최종 소모 확정(예약 중간 상태 없음). 이후 confirm은 상태를 바꾸지 않고 지급 결과만 기록한다
-- **reserve는 `use_limit_per_user=1`일 때 멱등이다** — 같은 코드+같은 `game_user_id`로 재시도하면 새 소모를 만들지 않고 최초 성공 응답(`reward_data` 포함)을 그대로 재반환한다. `use_limit_per_user>1`인 FIXED 코드는 정당한 반복 사용과 재시도를 구분할 방법이 없어 이 멱등 처리를 적용하지 않는다(알려진 한계, [08_COUPON_USAGE_SCENARIO.md](./08_COUPON_USAGE_SCENARIO.md) 1.2 참고)
+- **reserve는 `use_limit_per_user=1`일 때 멱등이다** — 같은 코드+같은 `game_user_id`로 재시도하면 새 소모를 만들지 않고 최초 성공 응답(`reward_data` 포함)을 그대로 재반환한다. 앞 요청이 아직 처리 중일 때 도착한 재시도(동시 요청)도 오류가 아니라 같은 응답을 받는다(위 7번). `use_limit_per_user>1`인 FIXED 코드는 정당한 반복 사용과 재시도를 구분할 방법이 없어 이 멱등 처리를 적용하지 않는다(알려진 한계, [08_COUPON_USAGE_SCENARIO.md](./08_COUPON_USAGE_SCENARIO.md) 1.2 참고)
 - 하나의 `game_user_id`가 같은 코드에 중복 reserve를 시도해도(멱등 체크 대상이 아닌 경우) 별도 예외 처리를 두지 않는다 — RANDOM은 이미 소모완료라 33001로, FIXED는 사용자당 한도(`use_limit_per_user`)로 자연히 걸러진다
 
 ### Response

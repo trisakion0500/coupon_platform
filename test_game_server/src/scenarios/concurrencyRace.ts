@@ -8,7 +8,8 @@ import { ScenarioContext, ScenarioRunResult } from './types';
 /**
  * 6.3 동시성 레이스 — 아직 소모되지 않은 코드를 하나 골라 Promise.all로 RACE_BURST_COUNT개의
  * reserve를 동시에 쏜다. RANDOM은 서로 다른 game_user_id로 경쟁시켜 정확히 1건만 성공하는지,
- * FIXED(limit=1)는 같은 game_user_id로 동시 재시도시켜 전부 동일 usage_id로 수렴하는지(멱등),
+ * FIXED(limit=1)는 같은 game_user_id로 동시 재시도시켜 N건 모두 성공하고 usage_id가 하나로 수렴하는지(멱등 —
+ * 늦은 쪽도 33002/33003이 아니라 먼저 처리된 기록을 받아야 한다),
  * FIXED(limit>1)는 min(N, limit)건만 성공하는지 검증한다. 버스트 종료 후 DB(SPTG_USAGE_COUNT)로
  * 실제 coupon_code_usage 행 수까지 재확인한다 — HTTP 응답 분포만으로는 못 잡는 이중 확정을 잡는다.
  */
@@ -38,7 +39,7 @@ export async function runConcurrencyRace(ctx: ScenarioContext): Promise<Scenario
     // FIXED 코드 동일 유저 동시 시도 — 같은 game_user_id N개
     const gameUserId = `race_fixed_${Date.now()}`;
     gameUserIds = Array.from({ length: n }, () => gameUserId);
-    expectedSuccessCount = isFixedLimitOne ? 1 : Math.min(n, ctx.campaign.use_limit_per_user);
+    expectedSuccessCount = isFixedLimitOne ? n : Math.min(n, ctx.campaign.use_limit_per_user);
     usageCountUserFilter = gameUserId;
   }
 
@@ -76,9 +77,9 @@ export async function runConcurrencyRace(ctx: ScenarioContext): Promise<Scenario
   }
 
   if (isFixedLimitOne) {
-    if (successUsageIds.size > 1) {
+    if (successCount !== n || successUsageIds.size !== 1) {
       mismatchLogger.warn(
-        `[race] MISMATCH FIXED(limit=1) 동시 재시도가 서로 다른 usage_id로 수렴 code=${code.code_value} ids=${[...successUsageIds].join(',')}`,
+        `[race] MISMATCH FIXED(limit=1) 동시 재시도가 하나의 usage_id로 수렴하지 않음 code=${code.code_value} success=${successCount}/${n} ids=${[...successUsageIds].join(',')}`,
       );
     }
   } else if (successCount !== expectedSuccessCount) {

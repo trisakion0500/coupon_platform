@@ -13,7 +13,7 @@
 멀티테넌트 쿠폰 발급/사용 플랫폼 — 여러 게임사가 하나의 서버를 공유해 쿠폰을 발급·검증한다.
 
 - **핵심 기술**: Node.js 22 + NestJS + TypeScript · MySQL 8.4(Stored Procedure 전용) · Redis(ioredis) · React 18 + Vite + Ant Design
-- **정량 성과**: 테이블 13개, 업무 API 엔드포인트 48개(health·config/public 제외), E2E 테스트 186개·단위 테스트 427개 CI 통과(2026-12-29 기준)
+- **정량 성과**: 테이블 13개, 업무 API 엔드포인트 48개(health·config/public 제외), E2E 테스트 192개·단위 테스트 427개 CI 통과(2026-12-31 기준)
 - **기술적 강조점**: S2S HMAC-SHA256 서명 인증(리플레이 방지) · reserve/confirm 즉시확정 멱등 모델 · DB 락 기반 동시성 제어(오버셀 방지)
 
 ---
@@ -267,7 +267,7 @@ coupon_platform/
 - ✅ 로컬 개발 환경 설정 문서화 완료
 - ✅ GitHub Actions CI(`.github/workflows/ci.yml`) — PR과 main push마다 빌드와 테스트 실행. 2026-12-29 CI 실행 기준 테스트 수:
   - backend 단위 테스트 427개
-  - backend E2E 186개(그중 DB TLS 접속 1개는 테스트용 MySQL 계정을 만들고, 암호화 변환 스크립트 9개는 전용 스키마를 만들었다 지우므로 CI에서만 실행, MySQL 8.4.9 빈 DB에 레포 SQL로 스키마 생성, Redis 끔/켬 두 경우 각각 실행)
+  - backend E2E 192개(그중 DB TLS 접속 1개는 테스트용 MySQL 계정을 만들고, 암호화 변환 스크립트 9개는 전용 스키마를 만들었다 지우므로 CI에서만 실행, MySQL 8.4.9 빈 DB에 레포 SQL로 스키마 생성, Redis 끔/켬 두 경우 각각 실행)
   - 제외: frontend·test_game_server는 테스트가 없어 설치·빌드(타입 검사)만 실행, lint는 CI에서 실행하지 않음
   - Docker 이미지 3종(backend·frontend·db): 테스트 통과 뒤 이미지를 빌드해 `compose.yaml` 그대로 띄우고 확인한다.
     - 화면 응답, 시드 계정 로그인, 시드 암호화(`/auth/me`), nginx를 거친 S2S 서명 호출

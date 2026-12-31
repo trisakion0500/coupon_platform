@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/trisakion0500/coupon_platform.git",
       "provider": "github",
-      "revision": "f9609107daf612f80900fe0f10a66a7110656304"
+      "revision": "e872ec47d27bbe7db33f2d7b853ab2f3b84727bf"
     },
     "subtitle": "쿠폰 사용 reserve/confirm — S2S 인증부터 지급 결과 기록까지"
   },
@@ -117,8 +117,8 @@
         {
           "path": "database/procedures/SP_COUPON_RESERVE.sql",
           "line": 9,
-          "end_line": 47,
-          "label": "reserve 잠금 순서"
+          "end_line": 60,
+          "label": "reserve 잠금 순서·동시 재시도 수렴"
         },
         {
           "path": "database/procedures/SP_COUPON_CONFIRM.sql",
@@ -259,7 +259,7 @@
       "y": 655,
       "label": "CALL SP_COUPON_RESERVE",
       "variant": "emphasis",
-      "note": "멱등 재반환 확인 후 코드 → 캠페인 → 유저 한도 순 잠금, COMMIT"
+      "note": "멱등 재반환 확인 후 코드 → 캠페인 → 유저 한도 순 잠금, COMMIT · 한도 1 실패는 롤백 뒤 재조회"
     },
     {
       "id": "reserve-row",
@@ -388,7 +388,7 @@
       "items": [
         "reserve 성공 = 즉시 소모 확정, 잠금은 코드 → 캠페인 → 사용자 한도 순서로 고정",
         "사용이력을 먼저 INSERT한 뒤 한도를 FOR UPDATE로 재확인해 갭락 데드락을 피함",
-        "같은 코드·유저 재시도는 기존 사용이력 행을 그대로 재반환"
+        "같은 코드·유저 재시도(한도 1)는 동시에 도착해도 먼저 처리된 사용이력 행을 재반환"
       ]
     },
     {

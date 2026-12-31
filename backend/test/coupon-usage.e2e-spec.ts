@@ -1,8 +1,14 @@
 import { INestApplication } from '@nestjs/common';
+import mysql from 'mysql2/promise';
 import request from 'supertest';
 import { LoginResponseDto } from '../src/auth/dto/login-response.dto';
 import { CampaignResponseDto } from '../src/campaign/dto/campaign-response.dto';
-import { IssueCodesResultDto } from '../src/campaign/dto/code-response.dto';
+import {
+  CodeListItemDto,
+  IssueCodesResultDto,
+} from '../src/campaign/dto/code-response.dto';
+import { resolveDbSsl } from '../src/common/database/db-ssl.util';
+import type { PaginatedResult } from '../src/common/response/pagination';
 import { ResultCode } from '../src/common/response/result-code.enum';
 import {
   ConfirmResultDto,
@@ -31,6 +37,9 @@ describe('Coupon Usage S2S E2E (20_COUPON_USAGE_API.md 2/3장)', () => {
   let app: INestApplication;
   let saAccessToken: string;
   let creds: S2sCredentials;
+  let projectId: number;
+  /** 동시 요청 테스트에서 사용 기록 건수와 used_qty를 DB에서 직접 확인하는 E2E DB 풀. */
+  let db: mysql.Pool;
 
   /** FIXED, use_limit_per_user=1 — 멱등 재시도 + 다중유저 독립사용 검증용. */
   let codeA: string;
@@ -61,6 +70,15 @@ describe('Coupon Usage S2S E2E (20_COUPON_USAGE_API.md 2/3장)', () => {
       .expect(200);
     const project = success<ProjectCreateResponseDto>(projectRes).data;
     creds = { apiKey: project.api_key, apiSecret: project.api_secret };
+    projectId = project.project_id;
+    db = mysql.createPool({
+      host: process.env.DB_HOST,
+      port: Number(process.env.DB_PORT),
+      user: process.env.DB_USER,
+      password: process.env.DB_PASSWORD,
+      database: process.env.DB_NAME,
+      ssl: resolveDbSsl(process.env.DB_HOST, process.env.DB_SSL_CA),
+    });
 
     codeA = await setupActivatedFixedCampaign(project.project_id, 'A', 1);
     codeB = await setupActivatedFixedCampaign(project.project_id, 'B', 2);
@@ -73,14 +91,19 @@ describe('Coupon Usage S2S E2E (20_COUPON_USAGE_API.md 2/3장)', () => {
   });
 
   afterAll(async () => {
+    await db.end();
     await app.close();
   });
 
-  /** SUPER_ADMIN으로 FIXED 캠페인을 만들고 코드를 발급한 뒤 usable_qty를 열고 활성화까지 끝낸다. */
+  /**
+   * SUPER_ADMIN으로 FIXED 캠페인을 만들고 코드를 발급한 뒤 usable_qty를 열고 활성화까지 끝낸다.
+   * usableQty를 주지 않으면 발급 수량 전체를 연다.
+   */
   const setupActivatedFixedCampaign = async (
     projectId: number,
     suffix: string,
     useLimitPerUser: number,
+    usableQty?: number,
   ): Promise<string> => {
     const createRes = await request(app.getHttpServer())
       .post('/campaigns')
@@ -111,7 +134,7 @@ describe('Coupon Usage S2S E2E (20_COUPON_USAGE_API.md 2/3장)', () => {
       .set('Authorization', `Bearer ${saAccessToken}`)
       .send({
         edit_count: campaign.edit_count,
-        usable_qty: issued.generated_qty,
+        usable_qty: usableQty ?? issued.generated_qty,
       })
       .expect(200);
     const patched = success<CampaignResponseDto>(patchRes).data;
@@ -123,6 +146,102 @@ describe('Coupon Usage S2S E2E (20_COUPON_USAGE_API.md 2/3장)', () => {
       .expect(200);
 
     return codeValue;
+  };
+
+  /**
+   * SUPER_ADMIN으로 RANDOM 캠페인을 만들고 코드 qty개를 비동기 발급한 뒤, 발급이 끝나면
+   * usable_qty를 열고 활성화한다. 발급된 코드값 목록을 돌려준다.
+   */
+  const setupActivatedRandomCampaign = async (
+    suffix: string,
+    qty: number,
+    useLimitPerUser: number,
+  ): Promise<string[]> => {
+    const auth = { Authorization: `Bearer ${saAccessToken}` };
+    const createRes = await request(app.getHttpServer())
+      .post('/campaigns')
+      .set(auth)
+      .send({
+        project_id: projectId,
+        name: `E2E S2S RANDOM 캠페인 ${suffix}`,
+        campaign_start: '2020-01-01 00:00:00',
+        campaign_end: '2030-01-01 00:00:00',
+        code_type: 1, // RANDOM
+        requested_qty: qty,
+        use_limit_per_user: useLimitPerUser,
+        reward_data: { item_id: 1001, item_amount: 100 },
+      })
+      .expect(200);
+    const campaignId =
+      success<CampaignResponseDto>(createRes).data.coupon_campaign_id;
+
+    await request(app.getHttpServer())
+      .post(`/campaigns/${campaignId}/codes`)
+      .set(auth)
+      .send({})
+      .expect(202);
+
+    let campaign: CampaignResponseDto;
+    const deadline = Date.now() + 10000;
+    for (;;) {
+      const res = await request(app.getHttpServer())
+        .get(`/campaigns/${campaignId}`)
+        .set(auth)
+        .expect(200);
+      campaign = success<CampaignResponseDto>(res).data;
+      if (campaign.generation_status === 3) break;
+      if (Date.now() > deadline) {
+        throw new Error(
+          `RANDOM 코드 발급이 끝나지 않았습니다(generation_status=${campaign.generation_status})`,
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+
+    const listRes = await request(app.getHttpServer())
+      .get(`/campaigns/${campaignId}/codes`)
+      .query({ page_size: 100 })
+      .set(auth)
+      .expect(200);
+    const codes = success<PaginatedResult<CodeListItemDto>>(
+      listRes,
+    ).data.items.map((item) => item.code_value);
+
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/campaigns/${campaignId}`)
+      .set(auth)
+      .send({ edit_count: campaign.edit_count, usable_qty: qty })
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/campaigns/${campaignId}/status`)
+      .set(auth)
+      .send({
+        edit_count: success<CampaignResponseDto>(patchRes).data.edit_count,
+        status: 2,
+      })
+      .expect(200);
+
+    return codes;
+  };
+
+  /** 코드가 속한 캠페인의 used_qty와, 그 코드에 대한 유저별 사용 기록 건수를 DB에서 읽는다. */
+  const readUsage = async (
+    codeValue: string,
+    gameUserId: string,
+  ): Promise<{ usedQty: number; usageRows: number }> => {
+    const [rows] = await db.query<mysql.RowDataPacket[]>(
+      `SELECT ca.used_qty AS used_qty,
+              (SELECT COUNT(*) FROM coupon_code_usage u
+                WHERE u.coupon_code_id = co.coupon_code_id AND u.game_user_id = ?) AS usage_rows
+         FROM coupon_code co
+         JOIN coupon_campaign ca ON ca.coupon_campaign_id = co.coupon_campaign_id
+        WHERE co.project_id = ? AND co.code_value = ?`,
+      [gameUserId, projectId, codeValue],
+    );
+    return {
+      usedQty: Number(rows[0].used_qty),
+      usageRows: Number(rows[0].usage_rows),
+    };
   };
 
   /** 코드는 발급하지만 캠페인은 대기(status=1) 상태로 남겨둔다 — CAMPAIGN_NOT_USABLE 재현용. */
@@ -448,6 +567,132 @@ describe('Coupon Usage S2S E2E (20_COUPON_USAGE_API.md 2/3장)', () => {
     });
   });
 
+  /**
+   * 같은 reserve 요청이 동시에 도착하는 경우(08_COUPON_USAGE_SCENARIO.md 2.2). use_limit_per_user=1이면
+   * 늦은 쪽도 먼저 처리된 사용 기록을 RESULT 0으로 받아야 한다. 동시 요청 수는 유저 단위 요청 제한
+   * (COUPON_USAGE_USER_RATE_LIMIT_MAX 기본 30/분)과 프로젝트 토큰 버킷(기본 600)에 걸리지 않도록
+   * 8개로 두고, 테스트마다 다른 유저를 쓴다. 데드락(50001)은 재시도로 덮지 않고 그대로 실패시킨다.
+   */
+  describe('같은 reserve 요청 동시 도착', () => {
+    const CONCURRENCY = 8;
+
+    // DB 풀 연결이 아직 덜 열린 상태로 첫 동시 요청을 보내면, 연결을 맺느라 요청이 흩어져 동시에
+    // 도착하지 않는다(고치기 전 SP로 확인 — 이 준비 없이는 첫 테스트가 버그를 놓쳤다). 없는 코드로
+    // 동시 요청을 한 번 보내 연결을 미리 열어 둔다.
+    beforeAll(async () => {
+      await Promise.all(
+        Array.from({ length: CONCURRENCY }, (_, i) =>
+          s2sPost('/v1/coupons/NO_SUCH_CODE/reserve', {
+            game_user_id: `e2e_race_warmup${i}`,
+          }).expect(404),
+        ),
+      );
+    });
+
+    /** 같은 (코드, 유저)로 reserve를 CONCURRENCY개 동시에 보내고 HTTP 상태와 본문을 모은다. */
+    const burstReserve = async (code: string, gameUserId: string) => {
+      const responses = await Promise.all(
+        Array.from({ length: CONCURRENCY }, () =>
+          s2sPost(`/v1/coupons/${code}/reserve`, { game_user_id: gameUserId }),
+        ),
+      );
+      return responses.map((res) => ({
+        status: res.status,
+        result: (res.body as { result: ResultCode }).result,
+        usageId: (res.body as { data?: ReserveResultDto }).data
+          ?.coupon_code_usage_id,
+      }));
+    };
+
+    /** 모두 200이고 사용 기록 ID가 하나이며, DB 기록 1건·used_qty 1 증가인지 확인한다. */
+    const expectConverged = async (code: string, gameUserId: string) => {
+      const before = await readUsage(code, gameUserId);
+      const results = await burstReserve(code, gameUserId);
+
+      expect(results.map((r) => r.status)).toEqual(
+        Array(CONCURRENCY).fill(200),
+      );
+      expect(new Set(results.map((r) => r.usageId)).size).toBe(1);
+      const after = await readUsage(code, gameUserId);
+      expect(after.usageRows).toBe(1);
+      expect(after.usedQty - before.usedQty).toBe(1);
+    };
+
+    it('FIXED(한도 1), 같은 유저: 모두 200이고 사용 기록은 1건으로 수렴한다', async () => {
+      const code = await setupActivatedFixedCampaign(projectId, 'RACE_F1', 1);
+      await expectConverged(code, 'e2e_race_fixed1');
+    });
+
+    it('RANDOM(한도 1), 같은 유저: 모두 200이고 사용 기록은 1건으로 수렴한다', async () => {
+      const [code] = await setupActivatedRandomCampaign('RACE_R1', 1, 1);
+      await expectConverged(code, 'e2e_race_random1');
+    });
+
+    it('FIXED(한도 1), 남은 수량 1개, 같은 유저: 모두 200이고 기록은 1건이다', async () => {
+      const code = await setupActivatedFixedCampaign(
+        projectId,
+        'RACE_LAST',
+        1,
+        1,
+      );
+      await expectConverged(code, 'e2e_race_last');
+    });
+
+    it('RANDOM, 서로 다른 유저: 1명만 성공하고 나머지는 COUPON_CODE_ALREADY_USED_OR_STOPPED(33001)', async () => {
+      const [code] = await setupActivatedRandomCampaign('RACE_R2', 1, 1);
+      const responses = await Promise.all(
+        Array.from({ length: CONCURRENCY }, (_, i) =>
+          s2sPost(`/v1/coupons/${code}/reserve`, {
+            game_user_id: `e2e_race_random_user${i}`,
+          }),
+        ),
+      );
+      const results = responses.map(
+        (res) => (res.body as { result: ResultCode }).result,
+      );
+
+      expect(results.filter((r) => r === ResultCode.SUCCESS)).toHaveLength(1);
+      expect(
+        results.filter(
+          (r) => r === ResultCode.COUPON_CODE_ALREADY_USED_OR_STOPPED,
+        ),
+      ).toHaveLength(CONCURRENCY - 1);
+    });
+
+    it('FIXED(한도 2), 같은 유저: 정확히 2건만 성공하고 나머지는 USER_USE_LIMIT_EXCEEDED(33003)', async () => {
+      const code = await setupActivatedFixedCampaign(projectId, 'RACE_F2', 2);
+      const results = await burstReserve(code, 'e2e_race_fixed2');
+
+      const succeeded = results.filter((r) => r.status === 200);
+      expect(succeeded).toHaveLength(2);
+      expect(new Set(succeeded.map((r) => r.usageId)).size).toBe(2);
+      expect(
+        results.filter((r) => r.result === ResultCode.USER_USE_LIMIT_EXCEEDED),
+      ).toHaveLength(CONCURRENCY - 2);
+      const after = await readUsage(code, 'e2e_race_fixed2');
+      expect(after.usageRows).toBe(2);
+      expect(after.usedQty).toBe(2);
+    });
+
+    it('같은 캠페인의 다른 코드로 한도를 채운 유저는 동시 요청에서도 USER_USE_LIMIT_EXCEEDED(33003)', async () => {
+      const [first, second] = await setupActivatedRandomCampaign(
+        'RACE_R3',
+        2,
+        1,
+      );
+      await s2sPost(`/v1/coupons/${first}/reserve`, {
+        game_user_id: 'e2e_race_filled',
+      }).expect(200);
+
+      const results = await burstReserve(second, 'e2e_race_filled');
+
+      expect(results.map((r) => r.result)).toEqual(
+        Array(CONCURRENCY).fill(ResultCode.USER_USE_LIMIT_EXCEEDED),
+      );
+      expect((await readUsage(second, 'e2e_race_filled')).usageRows).toBe(0);
+    });
+  });
+
   describe('S2S 인증 실패 케이스', () => {
     it('인증 헤더가 없으면 S2S_MISSING_AUTH_HEADER(10012)', async () => {
       const res = await request(app.getHttpServer())
@@ -479,7 +724,7 @@ describe('Coupon Usage S2S E2E (20_COUPON_USAGE_API.md 2/3장)', () => {
 
     it('존재하지 않는 API Key는 S2S_INVALID_API_KEY(10010)', async () => {
       const badCreds: S2sCredentials = {
-        apiKey: 'no-such-api-key',
+        apiKey: 'your_no_such_api_key',
         apiSecret: creds.apiSecret,
       };
       const path = `/v1/coupons/${codeA}/reserve`;

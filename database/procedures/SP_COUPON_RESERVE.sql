@@ -9,6 +9,9 @@ BEGIN
     -- ------------------------------------------------------------------------------------------------------------ --
     -- 명칭 : SP_COUPON_RESERVE
     -- 작성 : 2026.07.22 trisakion
+    -- 수정 : 2026.12.31 trisakion — use_limit_per_user=1에서 33001/33002/33003으로 끝날 때 ROLLBACK 뒤
+    --        같은 코드+같은 유저의 사용 기록을 다시 조회해, 동시에 먼저 처리된 같은 요청의 기록이
+    --        있으면 그 기록을 RESULT=0으로 돌려준다(7) 참고)
     -- 내용 : 08_COUPON_USAGE_SCENARIO.md 2.1/2.2/2.3을 그대로 구현한다.
     --        1) 코드 조회(project_id+code_value, uk_project_code_value 활용) - 없으면 31005
     --        2) 멱등 체크(use_limit_per_user=1일 때만): (coupon_code_id, game_user_id) 매칭 기존
@@ -41,6 +44,16 @@ BEGIN
     --        TRANSACTION을 코드 조회 직후(멱등 체크 이후)에 연다 - FIXED는 3단계에 UPDATE가
     --        없지만 같은 트랜잭션 안에서 4/5/6이 처리되어도 무해하다(단순 SELECT 체크 후 그대로
     --        진행).
+    --        7) 동시 재시도 수렴(use_limit_per_user=1일 때만): 2번 멱등 체크는 트랜잭션 밖의 일반
+    --           SELECT라, 같은 요청이 동시에 오면 둘 다 "기록 없음"으로 통과한다. 늦은 쪽은 3/4/6번
+    --           잠금에서 앞 요청의 COMMIT을 기다린 뒤 33001(RANDOM 코드 이미 사용)/33002(마지막
+    --           수량을 앞 요청이 씀)/33003(앞 요청 기록 포함 한도 초과)으로 끝난다. 이때 ROLLBACK
+    --           뒤에 2번과 같은 조회를 한 번 더 해서 기록이 있으면 그 기록을 RESULT=0으로 돌려주고,
+    --           없으면 원래 오류를 그대로 돌려준다(다른 유저가 쓴 RANDOM 코드 33001, 같은 캠페인의
+    --           다른 코드로 한도를 채운 유저 33003은 그대로). 재조회는 반드시 ROLLBACK 뒤에 한다 -
+    --           REPEATABLE READ 트랜잭션 안의 일반 SELECT는 첫 읽기 시점 스냅샷이라 앞 요청이
+    --           커밋한 행을 못 볼 수 있다. use_limit_per_user>=2는 같은 유저의 정당한 반복 사용과
+    --           재시도를 구분할 수 없어 대상이 아니다(1.2 참고).
     --        반환 컬럼(coupon_code_usage_id/coupon_campaign_id/code_value/game_user_id/
     --        reward_data/created_at)은 20_COUPON_USAGE_API.md 2.1 Response를 그대로 따른다 -
     --        TS 서비스가 이 값을 그대로 HTTP 응답으로 내보낸다.
@@ -54,9 +67,10 @@ BEGIN
     DECLARE v_code_type          TINYINT UNSIGNED DEFAULT NULL;
     DECLARE v_use_limit          INT UNSIGNED     DEFAULT NULL;
     DECLARE v_reward_data        JSON             DEFAULT NULL;
-    DECLARE v_existing_usage_id  BIGINT UNSIGNED  DEFAULT NULL;
+    DECLARE v_result_usage_id    BIGINT UNSIGNED  DEFAULT NULL;  -- 반환할 사용 기록(2번 멱등/6번 COMMIT/7번 재조회)
     DECLARE v_usage_count        INT              DEFAULT 0;
     DECLARE v_new_usage_id       BIGINT UNSIGNED  DEFAULT NULL;
+    DECLARE v_fail_result        INT              DEFAULT NULL;
 
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
@@ -80,82 +94,95 @@ BEGIN
             LEAVE proc_block;
         END IF;
 
-        -- 멱등 체크(use_limit_per_user=1일 때만, 08_COUPON_USAGE_SCENARIO.md 1.2)
+        -- 2) 멱등 체크(use_limit_per_user=1일 때만, 08_COUPON_USAGE_SCENARIO.md 1.2) - 기록이 있으면 3~6번을
+        --    건너뛰고 맨 아래 공통 반환으로 간다
         IF v_use_limit = 1 THEN
-            SELECT `coupon_code_usage_id` INTO v_existing_usage_id
+            SELECT `coupon_code_usage_id` INTO v_result_usage_id
             FROM `coupon_code_usage`
             WHERE `coupon_code_id` = v_coupon_code_id AND `game_user_id` = i_game_user_id
             LIMIT 1;
-
-            IF v_existing_usage_id IS NOT NULL THEN
-                SELECT 0 AS RESULT;
-                SELECT `coupon_code_usage_id`, v_coupon_campaign_id AS `coupon_campaign_id`,
-                       i_code_value AS `code_value`, `game_user_id`, v_reward_data AS `reward_data`,
-                       `created_at`
-                FROM `coupon_code_usage`
-                WHERE `coupon_code_usage_id` = v_existing_usage_id;
-                LEAVE proc_block;
-            END IF;
         END IF;
 
-        START TRANSACTION;
+        -- 3~6번 처리. 실패하면 ROLLBACK하고 v_fail_result에 오류 코드를 남긴 채 빠져나온다(7번에서 사용)
+        attempt_block: BEGIN
+            IF v_result_usage_id IS NOT NULL THEN
+                LEAVE attempt_block;
+            END IF;
 
-        IF v_code_type = 1 THEN
-            UPDATE `coupon_code` SET `status` = 2
-            WHERE `coupon_code_id` = v_coupon_code_id AND `status` = 1;
+            START TRANSACTION;
+
+            IF v_code_type = 1 THEN
+                UPDATE `coupon_code` SET `status` = 2
+                WHERE `coupon_code_id` = v_coupon_code_id AND `status` = 1;
+
+                IF ROW_COUNT() = 0 THEN
+                    ROLLBACK;
+                    SET v_fail_result = 33001;
+                    LEAVE attempt_block;
+                END IF;
+            ELSE
+                IF v_code_status <> 1 THEN
+                    ROLLBACK;
+                    SET v_fail_result = 33001;
+                    LEAVE attempt_block;
+                END IF;
+            END IF;
+
+            UPDATE `coupon_campaign`
+            SET `used_qty` = `used_qty` + 1
+            WHERE `coupon_campaign_id` = v_coupon_campaign_id
+              AND `used_qty` < `usable_qty`
+              AND `status` = 2
+              AND NOW() BETWEEN `campaign_start` AND `campaign_end`;
 
             IF ROW_COUNT() = 0 THEN
                 ROLLBACK;
-                SELECT 33001 AS RESULT;
-                LEAVE proc_block;
+                SET v_fail_result = 33002;
+                LEAVE attempt_block;
             END IF;
-        ELSE
-            IF v_code_status <> 1 THEN
+
+            INSERT INTO `coupon_code_usage`
+                (`coupon_code_id`, `coupon_campaign_id`, `project_id`, `game_user_id`, `confirmed_at`)
+            VALUES
+                (v_coupon_code_id, v_coupon_campaign_id, i_project_id, i_game_user_id, NULL);
+
+            SET v_new_usage_id = LAST_INSERT_ID();
+
+            SELECT COUNT(*) INTO v_usage_count
+            FROM `coupon_code_usage`
+            WHERE `coupon_campaign_id` = v_coupon_campaign_id AND `game_user_id` = i_game_user_id
+            FOR UPDATE;
+
+            IF v_usage_count > v_use_limit THEN
                 ROLLBACK;
-                SELECT 33001 AS RESULT;
-                LEAVE proc_block;
+                SET v_fail_result = 33003;
+                LEAVE attempt_block;
             END IF;
+
+            COMMIT;
+            SET v_result_usage_id = v_new_usage_id;
+        END attempt_block;
+
+        -- 7) 동시 재시도 수렴: 이미 ROLLBACK을 마친 뒤라 앞 요청이 커밋한 기록을 볼 수 있다
+        IF v_fail_result IS NOT NULL AND v_use_limit = 1 THEN
+            SELECT `coupon_code_usage_id` INTO v_result_usage_id
+            FROM `coupon_code_usage`
+            WHERE `coupon_code_id` = v_coupon_code_id AND `game_user_id` = i_game_user_id
+            LIMIT 1;
         END IF;
 
-        UPDATE `coupon_campaign`
-        SET `used_qty` = `used_qty` + 1
-        WHERE `coupon_campaign_id` = v_coupon_campaign_id
-          AND `used_qty` < `usable_qty`
-          AND `status` = 2
-          AND NOW() BETWEEN `campaign_start` AND `campaign_end`;
-
-        IF ROW_COUNT() = 0 THEN
-            ROLLBACK;
-            SELECT 33002 AS RESULT;
+        IF v_result_usage_id IS NULL THEN
+            SELECT v_fail_result AS RESULT;
             LEAVE proc_block;
         END IF;
 
-        INSERT INTO `coupon_code_usage`
-            (`coupon_code_id`, `coupon_campaign_id`, `project_id`, `game_user_id`, `confirmed_at`)
-        VALUES
-            (v_coupon_code_id, v_coupon_campaign_id, i_project_id, i_game_user_id, NULL);
-
-        SET v_new_usage_id = LAST_INSERT_ID();
-
-        SELECT COUNT(*) INTO v_usage_count
-        FROM `coupon_code_usage`
-        WHERE `coupon_campaign_id` = v_coupon_campaign_id AND `game_user_id` = i_game_user_id
-        FOR UPDATE;
-
-        IF v_usage_count > v_use_limit THEN
-            ROLLBACK;
-            SELECT 33003 AS RESULT;
-            LEAVE proc_block;
-        END IF;
-
-        COMMIT;
-
+        -- 2번 멱등 체크, 7번 재조회, 새로 처리한 성공이 모두 같은 모양으로 반환된다
         SELECT 0 AS RESULT;
         SELECT `coupon_code_usage_id`, v_coupon_campaign_id AS `coupon_campaign_id`,
                i_code_value AS `code_value`, `game_user_id`, v_reward_data AS `reward_data`,
                `created_at`
         FROM `coupon_code_usage`
-        WHERE `coupon_code_usage_id` = v_new_usage_id;
+        WHERE `coupon_code_usage_id` = v_result_usage_id;
     END proc_block;
 END$$
 

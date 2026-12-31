@@ -195,7 +195,7 @@ test_game_server/
 | 변형                                              | 요청 구성                                   | 기대 결과                                                                 |
 | -------------------------------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------- |
 | RANDOM 코드 동시 소모 경쟁                          | 같은 RANDOM 코드 + 서로 다른 `game_user_id` N개 | 정확히 1건만 200, 나머지는 33001(이미 소모됨)                                |
-| FIXED 코드(`use_limit_per_user=1`) 동일 유저 동시 재시도 | 같은 FIXED 코드 + 같은 `game_user_id` N개      | 전부 동일한 `coupon_code_usage_id`로 수렴(2026-07-22 수정된 INSERT→FOR UPDATE 재확인 순서가 실제로 데드락 없이 멱등 수렴하는지 검증) |
+| FIXED 코드(`use_limit_per_user=1`) 동일 유저 동시 재시도 | 같은 FIXED 코드 + 같은 `game_user_id` N개      | N건 모두 200이고 전부 동일한 `coupon_code_usage_id`로 수렴 — 늦은 쪽도 33002/33003이 아니라 먼저 처리된 기록을 받는다(2026-12-31 수정, 실패 후 롤백 뒤 재조회). 2026-07-22 수정된 INSERT→FOR UPDATE 재확인 순서가 데드락 없이 수렴하는지도 함께 검증 |
 | FIXED 코드(`use_limit_per_user>1`) 동일 유저 동시 시도 | 같은 FIXED 코드 + 같은 `game_user_id` N개(N > 한도) | 정확히 `min(N, use_limit_per_user)`건만 200, 나머지는 33003(한도초과)         |
 
 버스트 종료 후 `CALL SPTG_USAGE_COUNT(...)`(10.5)로 **실제 `coupon_code_usage` 행 수가 기대치와
