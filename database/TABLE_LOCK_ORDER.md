@@ -16,6 +16,8 @@
 
 **근거**: `database/tables/all_tables.sql`의 테이블 생성 순서(FK 의존성 순서)와 동일하다 — 자신이 참조하는 테이블 뒤에 위치하는 감각을 그대로 잠금 순서로도 채택했다(`CLAUDE.md` "all_tables.sql의 테이블 순서는... FK 의존성 순서" 원칙 재사용).
 
+**격리 수준**: REPEATABLE READ(InnoDB 기본값) — 2026-12-31 로컬 MySQL 8.4.9의 개발 DB·E2E DB에서 `SELECT @@global.transaction_isolation, @@session.transaction_isolation`이 둘 다 `REPEATABLE-READ`임을 확인했고, 백엔드 커넥션 풀·SP·compose/Docker DB 설정 어디에서도 바꾸지 않는다(낮추면 갭락에 기대는 `SP_COUPON_RESERVE` 사용자 한도 재확인을 다시 검토한다).
+
 ## 전체 SP 전수 조사 결과
 
 `database/procedures/*.sql`(로그 적재 없는 순수 SP 62개) 전체를 대상으로 `UPDATE`/`INSERT INTO`/`SELECT ... FOR UPDATE` 문이 실제로 어떤 테이블을 몇 번째로 잠그는지 확인했다. 단순 `SELECT`(FOR UPDATE 아님)는 InnoDB REPEATABLE READ 하에서 잠금을 잡지 않으므로 이 조사에서 제외했다(예: 권한체크용 `FN_*` 호출, `created_by_name` 조회용 `user`/`project` 단순 조회는 잠금 순서와 무관).
